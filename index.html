@@ -202,6 +202,19 @@
       <div id="cfgMsg"></div>
     </div>
     <div class="card">
+      <h2>Đồng bộ Google Drive (đa thiết bị)</h2>
+      <p class="muted">Dùng Google Apps Script Web App làm cầu nối. Dữ liệu được gộp theo bản ghi mới nhất (updatedAt).</p>
+      <label>Google Apps Script Web App URL</label>
+      <input id="driveWebhookUrlInput" placeholder="https://script.google.com/macros/s/.../exec">
+      <div class="toolbar" style="margin-top:10px">
+        <button class="btn" id="saveDriveConfigBtn">💾 Lưu cấu hình</button>
+        <button class="btn secondary" id="pushDriveBtn">⬆️ Đẩy lên Drive</button>
+        <button class="btn secondary" id="pullDriveBtn">⬇️ Tải từ Drive</button>
+      </div>
+      <div class="msg info" id="driveSyncStatus">Chưa cấu hình Google Drive Web App URL.</div>
+      <div class="muted" style="margin-top:8px">Cách tạo Web App: xem phần "Google Apps Script" trong hướng dẫn.</div>
+    </div>
+    <div class="card">
       <h2>Dữ liệu</h2>
       <div class="toolbar">
         <button class="btn secondary" id="exportDataBtn">Xuất sao lưu (JSON)</button>
@@ -790,6 +803,7 @@ function addPrice(){
 function loadCfg(){
   const cfg=getStore("cfg",{base:"",key:"",model:""});
   $("cfgBase").value=cfg.base; $("cfgKey").value=cfg.key; $("cfgModel").value=cfg.model;
+  if($("driveWebhookUrlInput") && cfg.driveUrl) $("driveWebhookUrlInput").value=cfg.driveUrl;
 }
 function saveCfg(){
   const cfg={base:$("cfgBase").value.trim(), key:$("cfgKey").value.trim(), model:$("cfgModel").value.trim()};
@@ -833,6 +847,125 @@ function resetData(){
   localStorage.removeItem("hai_products"); localStorage.removeItem("hai_prices");
   localStorage.removeItem("hai_daily"); localStorage.removeItem("hai_cfg");
   seedData(); renderAll();
+}
+
+/* ---------- Google Drive sync (Apps Script Web App) ---------- */
+function driveUrl(){
+  const v = $("driveWebhookUrlInput").value.trim();
+  if(v) return v;
+  const cfg = getStore("cfg", {base:"",key:"",model:""});
+  return cfg.driveUrl || "";
+}
+function setDriveStatus(msg, kind){
+  const el = $("driveSyncStatus");
+  el.className = "msg " + (kind||"info");
+  el.textContent = msg;
+}
+function saveDriveConfig(){
+  const v = $("driveWebhookUrlInput").value.trim();
+  const cfg = getStore("cfg", {base:"",key:"",model:""});
+  cfg.driveUrl = v;
+  setStore("cfg", cfg);
+  setDriveStatus(v ? "✅ Đã lưu cấu hình Drive." : "Chưa cấu hình Google Drive Web App URL.", v?"ok":"info");
+}
+function buildFullSyncPayload(){
+  const now = new Date().toISOString();
+  return {
+    app: "HaiExcelCoop",
+    version: "v1-html-drive",
+    schemaVersion: 1,
+    syncedAt: now,
+    products: getStore("products", []).map(p => ({...p, updatedAt: p.updatedAt || now})),
+    prices: getStore("prices", DEFAULT_PRICES),
+    daily: getStore("daily", {})
+  };
+}
+function stampOf(rec){
+  return (rec && rec.updatedAt) ? String(rec.updatedAt) : "";
+}
+function mergeRemoteSyncData(remote){
+  if(!remote || typeof remote!=="object") return false;
+  const now = new Date().toISOString();
+  // products: gộp theo code, giữ bản mới hơn
+  if(Array.isArray(remote.products)){
+    const local = getStore("products", []);
+    const byCode = new Map(local.map(p=>[p.code,p]));
+    for(const rp of remote.products){
+      if(!rp || !rp.code) continue;
+      const cur = byCode.get(rp.code);
+      if(!cur || stampOf(rp) >= stampOf(cur)) byCode.set(rp.code, {...rp, updatedAt: rp.updatedAt || now});
+    }
+    setStore("products", Array.from(byCode.values()));
+  }
+  // prices: giữ events mới hơn theo imported_at; hợp nhất theo effective_from+source_file
+  if(remote.prices && Array.isArray(remote.prices.events)){
+    const local = getStore("prices", DEFAULT_PRICES);
+    const base = local.events || [];
+    const byKey = new Map();
+    for(const ev of base){
+      const k = ev.effective_from+"|"+(ev.source_file||"");
+      byKey.set(k, ev);
+    }
+    for(const ev of remote.prices.events){
+      const k = ev.effective_from+"|"+(ev.source_file||"");
+      const cur = byKey.get(k);
+      if(!cur || (ev.imported_at||"") >= (cur.imported_at||"")) byKey.set(k, ev);
+    }
+    const merged = Array.from(byKey.values()).sort((a,b)=> a.effective_from<b.effective_from?-1:1);
+    setStore("prices", {version:1, events: merged});
+  }
+  // daily: gộp theo ngày, giữ bản mới hơn (confirmedAt)
+  if(remote.daily && typeof remote.daily==="object"){
+    const local = getStore("daily", {});
+    const out = {...local};
+    for(const [day, rec] of Object.entries(remote.daily)){
+      const cur = out[day];
+      if(!cur || (rec.confirmedAt||"") >= (cur.confirmedAt||"")) out[day] = rec;
+    }
+    setStore("daily", out);
+  }
+  renderAll();
+  return true;
+}
+async function pushDataToGoogleDrive(silent){
+  const url = driveUrl();
+  if(!url){ setDriveStatus("⚠️ Chưa nhập Google Apps Script Web App URL.","err"); if(!silent) alert("Vui lòng nhập Web App URL."); return false; }
+  setDriveStatus("⏳ Đang đẩy dữ liệu lên Google Drive…","info");
+  try{
+    const res = await fetch(url, {
+      method:"POST",
+      headers:{"Content-Type":"text/plain;charset=utf-8"},
+      body: JSON.stringify({action:"save_all", payload: buildFullSyncPayload()})
+    });
+    if(!res.ok) throw new Error("HTTP "+res.status);
+    setDriveStatus("✅ Đã đồng bộ lên Google Drive lúc "+new Date().toLocaleTimeString("vi-VN")+".","ok");
+    if(!silent) alert("✅ Đã đẩy dữ liệu lên Google Drive!");
+    return true;
+  }catch(err){
+    setDriveStatus("❌ Lỗi đẩy Drive: "+err.message,"err");
+    if(!silent) alert("❌ Lỗi đẩy lên Google Drive: "+err.message);
+    return false;
+  }
+}
+async function pullDataFromGoogleDrive(silent){
+  const url = driveUrl();
+  if(!url){ setDriveStatus("⚠️ Chưa nhập Google Apps Script Web App URL.","err"); if(!silent) alert("Vui lòng nhập Web App URL."); return false; }
+  setDriveStatus("⏳ Đang tải dữ liệu từ Google Drive…","info");
+  try{
+    const sep = url.includes("?") ? "&" : "?";
+    const res = await fetch(url + sep + "action=load_all&t=" + Date.now());
+    if(!res.ok) throw new Error("HTTP "+res.status);
+    const raw = await res.json();
+    const dataObj = (raw && raw.payload) ? raw.payload : raw;
+    mergeRemoteSyncData(dataObj);
+    setDriveStatus("✅ Đã cập nhật dữ liệu từ Google Drive lúc "+new Date().toLocaleTimeString("vi-VN")+".","ok");
+    if(!silent) alert("✅ Đã tải và đồng bộ dữ liệu từ Google Drive!");
+    return true;
+  }catch(err){
+    setDriveStatus("❌ Lỗi tải Drive: "+err.message,"err");
+    if(!silent) alert("❌ Lỗi tải từ Google Drive: "+err.message);
+    return false;
+  }
 }
 
 /* ---------- Tabs ---------- */
@@ -880,6 +1013,9 @@ $("priceShowBtn").addEventListener("click", renderPrices);
 $("addPriceBtn").addEventListener("click", addPrice);
 $("cfgSave").addEventListener("click", saveCfg);
 $("cfgTest").addEventListener("click", testCfg);
+$("saveDriveConfigBtn").addEventListener("click", saveDriveConfig);
+$("pushDriveBtn").addEventListener("click", ()=>pushDataToGoogleDrive(false));
+$("pullDriveBtn").addEventListener("click", ()=>pullDataFromGoogleDrive(false));
 $("exportDataBtn").addEventListener("click", exportData);
 $("importDataBtn").addEventListener("click", ()=>$("importDataFile").click());
 $("importDataFile").addEventListener("change", e=>{ if(e.target.files[0]) importData(e.target.files[0]); });
