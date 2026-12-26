@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>HAI Excel 2 — CO.OPMART</title>
+<meta name="theme-color" content="#0c8a4b">
+<link rel="manifest" href="manifest.webmanifest">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --green:#0c8a4b; --green-d:#076b39; --bg:#f4f7f4; --card:#fff;
+    --ink:#1c2b22; --muted:#6b7a70; --line:#dce6de; --warn:#b26a00;
+    --bad:#c0392b; --ok:#1e8e3e;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:linear-gradient(135deg,var(--green),var(--green-d));color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:20}
+  header h1{font-size:17px;margin:0;font-weight:700}
+  header .sub{font-size:11px;opacity:.85}
+  nav{display:flex;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:56px;z-index:15;overflow-x:auto}
+  nav button{flex:1;min-width:88px;border:none;background:transparent;padding:12px 6px;font-size:13px;color:var(--muted);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}
+  nav button.active{color:var(--green);font-weight:700;border-bottom-color:var(--green)}
+  main{padding:16px;max-width:760px;margin:0 auto}
+  section{display:none}
+  section.active{display:block}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+  h2{font-size:15px;margin:0 0 10px}
+  label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+  input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;background:#fff;color:var(--ink)}
+  textarea{font-family:inherit;min-height:64px}
+  .btn{display:inline-block;border:none;border-radius:9px;padding:11px 16px;font-size:14px;font-weight:600;cursor:pointer;background:var(--green);color:#fff}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn.secondary{background:#eef4ef;color:var(--green-d)}
+  .btn.warn{background:#fbe9d9;color:var(--warn)}
+  .btn.bad{background:#fbe9e7;color:var(--bad)}
+  .btn.row{width:100%;margin-top:12px}
+  .grid{display:grid;gap:10px}
+  .table-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+  th{color:var(--muted);font-weight:600;font-size:12px;position:sticky;top:0;background:#fafcfa}
+  td.num,th.num{text-align:right}
+  .qty{width:86px;text-align:right}
+  .tag{display:inline-block;font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px}
+  .tag.ok{background:#e2f4e7;color:var(--ok)}
+  .tag.pending{background:#fdf0d8;color:var(--warn)}
+  .tag.skip{background:#fbe9e7;color:var(--bad)}
+  .tag.muted{background:#eef1ee;color:var(--muted)}
+  .msg{padding:10px 12px;border-radius:8px;font-size:13px;margin:8px 0}
+  .msg.ok{background:#e2f4e7;color:var(--ok)}
+  .msg.err{background:#fbe9e7;color:var(--bad)}
+  .msg.info{background:#e8f1fb;color:#1b5e9e}
+  .muted{color:var(--muted);font-size:12px}
+  .stat{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .stat .box{flex:1;min-width:110px;background:#fafcfa;border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center}
+  .stat .box b{display:block;font-size:18px;color:var(--green)}
+  .stat .box span{font-size:11px;color:var(--muted)}
+  .drop{border:2px dashed var(--line);border-radius:12px;padding:24px;text-align:center;color:var(--muted);font-size:14px;background:#fafcfa;cursor:pointer}
+  .drop.drag{border-color:var(--green);background:#eef7f1}
+  .row-flex{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .spinner{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp 1s linear infinite;vertical-align:-3px;margin-right:6px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .hidden{display:none!important}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .ph{color:var(--muted);font-size:12px;padding:8px 0}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>HAI Excel 2 — CO.OPMART</h1>
+    <div class="sub">Phiếu giao hàng · đối chiếu · doanh thu</div>
+  </div>
+</header>
+
+<nav id="nav">
+  <button data-tab="ban" class="active">Bán hàng</button>
+  <button data-tab="doi">Đối chiếu</button>
+  <button data-tab="bc">Báo cáo</button>
+  <button data-tab="gia">Giá</button>
+  <button data-tab="dt">Cài đặt</button>
+</nav>
+
+<main>
+  <!-- ============ BÁN HÀNG ============ -->
+  <section id="tab-ban" class="active">
+    <div class="card">
+      <h2>Xử lý phiếu giao hàng</h2>
+      <label>Ảnh phiếu (jpg/png/webp/heic)</label>
+      <div id="drop" class="drop">Bấm để chọn ảnh phiếu, hoặc kéo-thả vào đây</div>
+      <input type="file" id="photoInput" accept=".jpg,.jpeg,.png,.webp,.heic" class="hidden">
+      <div class="row-flex" style="margin-top:10px">
+        <label style="flex:1;margin:0">Ngày (bỏ trống = đọc từ ảnh)
+          <input type="date" id="dayInput">
+        </label>
+        <button class="btn" id="processBtn">Xử lý</button>
+      </div>
+      <div id="banMsg"></div>
+    </div>
+
+    <div class="card" id="reviewCard" style="display:none">
+      <h2>Xác nhận khối lượng "sau trừ"</h2>
+      <div id="reviewMeta" class="muted" style="margin-bottom:8px"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>#</th><th>Mã</th><th>Mặt hàng</th>
+            <th class="num">Đề xuất</th><th class="num">Trừ % (KG)</th><th>Trạng thái</th>
+          </tr></thead>
+          <tbody id="reviewBody"></tbody>
+        </table>
+      </div>
+      <div id="reviewSkipped"></div>
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <button class="btn" id="confirmBtn">Chốt &amp; tính doanh thu</button>
+        <button class="btn secondary" id="saveDraftBtn">Lưu nháp</button>
+      </div>
+      <div id="reviewMsg"></div>
+    </div>
+  </section>
+
+  <!-- ============ ĐỐI CHIẾU ============ -->
+  <section id="tab-doi">
+    <div class="card">
+      <h2>Phiếu chưa chốt</h2>
+      <div id="pendingList"></div>
+    </div>
+    <div class="card">
+      <h2>Lịch sử phiếu theo ngày</h2>
+      <div id="dailyList"></div>
+    </div>
+  </section>
+
+  <!-- ============ BÁO CÁO ============ -->
+  <section id="tab-bc">
+    <div class="card">
+      <h2>Doanh thu theo ngày</h2>
+      <div class="toolbar">
+        <input type="date" id="repDay">
+        <button class="btn" id="repDayBtn">Xem</button>
+      </div>
+      <div id="dayRep"></div>
+    </div>
+    <div class="card">
+      <h2>Tổng hợp theo kỳ</h2>
+      <div class="toolbar">
+        <input type="date" id="repFrom">
+        <input type="date" id="repTo">
+        <button class="btn" id="repPeriodBtn">Xem</button>
+        <button class="btn secondary" id="exportPeriodBtn">Xuất Excel</button>
+      </div>
+      <div id="periodRep"></div>
+    </div>
+  </section>
+
+  <!-- ============ GIÁ ============ -->
+  <section id="tab-gia">
+    <div class="card">
+      <h2>Bảng giá hiệu lực</h2>
+      <label>Thời điểm (bỏ trống = mới nhất)</label>
+      <div class="toolbar">
+        <input type="date" id="priceAsOf">
+        <button class="btn" id="priceShowBtn">Xem</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Mã</th><th>Mặt hàng</th><th class="num">Giá</th><th>Hiệu lực từ</th></tr></thead>
+          <tbody id="priceBody"></tbody>
+        </table>
+      </div>
+      <div id="priceMsg"></div>
+    </div>
+    <div class="card">
+      <h2>Nhập giá mới</h2>
+      <div class="grid" style="grid-template-columns:1fr 1fr 1fr auto">
+        <div><label>Mã hàng</label><input id="newCode" placeholder="VD: SUON_NON"></div>
+        <div><label>Tên</label><input id="newName" placeholder="VD: Sườn non"></div>
+        <div><label>Giá mới (đ)</label><input id="newPrice" type="number" placeholder="173000"></div>
+        <div style="align-self:end"><label>Hiệu lực từ</label><input id="newEff" type="date"></div>
+      </div>
+      <button class="btn row" id="addPriceBtn">Thêm / cập nhật giá</button>
+      <div id="addPriceMsg"></div>
+    </div>
+  </section>
+
+  <!-- ============ CÀI ĐẶT ============ -->
+  <section id="tab-dt">
+    <div class="card">
+      <h2>Provider Vision AI</h2>
+      <p class="muted">Dùng để đọc ảnh phiếu. Khóa lưu cục bộ trên thiết bị của bạn, không gửi đi đâu khác ngoài provider.</p>
+      <label>Base URL (chuẩn OpenAI-compatible, bỏ /v1)</label>
+      <input id="cfgBase" placeholder="https://api.openai.com/v1">
+      <label>API key</label>
+      <input id="cfgKey" type="password" placeholder="sk-...">
+      <label>Model</label>
+      <input id="cfgModel" placeholder="gpt-4o-mini">
+      <div class="toolbar" style="margin-top:10px">
+        <button class="btn" id="cfgSave">Lưu cấu hình</button>
+        <button class="btn secondary" id="cfgTest">Kiểm tra kết nối</button>
+      </div>
+      <div id="cfgMsg"></div>
+    </div>
+    <div class="card">
+      <h2>Dữ liệu</h2>
+      <div class="toolbar">
+        <button class="btn secondary" id="exportDataBtn">Xuất sao lưu (JSON)</button>
+        <button class="btn secondary" id="importDataBtn">Nhập dữ liệu</button>
+        <input type="file" id="importDataFile" accept=".json" class="hidden">
+      </div>
+      <button class="btn bad" id="resetBtn">Khôi phục dữ liệu gốc (xoá hết)</button>
+      <div id="dataMsg"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+/* ============================================================
+   HAI Excel 2 — CO.OPMART (single-file HTML)
+   Lưu trữ: localStorage (cấu trúc theo store)
+   ============================================================ */
+
+const $ = id => document.getElementById(id);
+const fmtMoney = n => (n==null?"":Number(n).toLocaleString("vi-VN"));
+
+/* ---------- Storage ---------- */
+function getStore(key, fallback){
+  try{ const v = localStorage.getItem("hai_"+key); return v==null?fallback:JSON.parse(v); }
+  catch(e){ return fallback; }
+}
+function setStore(key, val){
+  try{ localStorage.setItem("hai_"+key, JSON.stringify(val)); }
+  catch(e){ console.warn("setStore", key, e); }
+}
+
+/* ---------- Khởi tạo dữ liệu ---------- */
+function seedData(){
+  if(!getStore("products", null)) setStore("products", DEFAULT_PRODUCTS);
+  if(!getStore("prices", null))  setStore("prices", DEFAULT_PRICES);
+  if(!getStore("daily", null))   setStore("daily", {});
+  if(!getStore("cfg", null))     setStore("cfg", {base:"",key:"",model:""});
+}
+const DEFAULT_PRODUCTS = [ /* seed từ product_master.json */
+  {"code":"TIM_HEO","name":"Tim heo","aliases":[]},
+  {"code":"CAT_HEO","name":"Cật heo","aliases":[]},
+  {"code":"GAN_HEO","name":"Gan heo","aliases":[]},
+  {"code":"LUOI_HEO","name":"Lưỡi heo","aliases":[]},
+  {"code":"TAI_HEO","name":"Tai heo","aliases":[]},
+  {"code":"BA_CHI","name":"Ba chỉ","aliases":[]},
+  {"code":"THIT_DUI_KCN","name":"Thịt đùi KCN","aliases":["Thịt đùi KCN","Thit dui KCN","thit dui kn"]},
+  {"code":"THIT_DUI","name":"Thịt đùi","aliases":["Thịt đùi","Thit dui"]},
+  {"code":"SUON_NON","name":"Sườn non","aliases":[]},
+  {"code":"SUON_NON_CHAT","name":"Sườn non chặt","aliases":[]},
+  {"code":"NAC_DUI","name":"Nạc đùi","aliases":[]},
+  {"code":"NAC_DAM","name":"Nạc dăm","aliases":[]},
+  {"code":"XUONG_ONG_CHAT","name":"Xương ống chặt","aliases":["Xuongong chat","Xuong ong chat","Xuongóng chät"]},
+  {"code":"XUONG_DUOI","name":"Xương đuôi","aliases":["Xuong dudi"]},
+  {"code":"XUONG_ONG","name":"Xương ống","aliases":["Xương ống","Xuong ong","Xuong ống","Xuongong"]},
+  {"code":"COT_LET_XAT","name":"Cốt lết xắt","aliases":["Cotlet xat"]},
+  {"code":"CHAN_GIO","name":"Chân giò","aliases":["Chân giò chặt"]},
+  {"code":"THIT_XAY","name":"Thịt xay","aliases":[]},
+  {"code":"NAC_XAY","name":"Nạc xay","aliases":[]},
+  {"code":"NAC_DAM_XAY","name":"Nạc dăm xay","aliases":["Nạc dăm xay","Nac dam xay","Nạc dăm xay 1kg"]},
+  {"code":"GIO_SONG","name":"Giò sống","aliases":["Giò sống","Gio song"]},
+  {"code":"MO_HEO","name":"Mỡ heo","aliases":["Mo","Mo CN"]},
+  {"code":"THAN_CHUOT","name":"Thăn chuột","aliases":[]},
+  {"code":"DA_HEO","name":"Da heo","aliases":["da heo"]},
+  {"code":"THIT_VAI","name":"Thịt vai","aliases":["thit vai"]},
+  {"code":"NAC_VAI","name":"Nạc vai","aliases":["nac vai"]},
+  {"code":"NAC_DAM_XAT","name":"Nạc dăm xắt","aliases":["Nạc dăm xắt","nac dam xat","nac dam x&t"]},
+  {"code":"COC_LET","name":"Cốc lết","aliases":[]}
+];
+const DEFAULT_PRICES = {
+  "version":1,
+  "events":[
+    {"effective_from":"2026-06-29","source_file":"BÁO GIÁ COOPMART 25.06.26(1).xlsx","imported_at":"2026-09-26T09:30:35","products":[
+      {"code":"BA_CHI","name":"Ba chỉ","new_price":132000},
+      {"code":"CHAN_GIO","name":"Chân giò","new_price":87000},
+      {"code":"COT_LET_XAT","name":"Cốt lết xắt","new_price":105000},
+      {"code":"GIO_SONG","name":"Giò sống","new_price":117000},
+      {"code":"NAC_DAM","name":"Nạc dăm","new_price":134000},
+      {"code":"NAC_DUI","name":"Nạc đùi","new_price":110000},
+      {"code":"NAC_XAY","name":"Nạc xay","new_price":112000},
+      {"code":"SUON_GIA","name":"Sườn già","new_price":137000},
+      {"code":"SUON_NON","name":"Sườn non","new_price":173000},
+      {"code":"THAN_CHUOT","name":"Thăn chuột","new_price":115000},
+      {"code":"THIT_DUI","name":"Thịt đùi","new_price":109000},
+      {"code":"THIT_VAI","name":"Thịt vai","new_price":109000},
+      {"code":"THIT_XAY","name":"Thịt xay","new_price":109000},
+      {"code":"XUONG_DUOI","name":"Xương đuôi","new_price":82000},
+      {"code":"XUONG_ONG","name":"Xương ống","new_price":72000},
+      {"code":"MO_HEO","name":"Mỡ heo","new_price":60000},
+      {"code":"CAT_HEO","name":"Cật heo","new_price":90000},
+      {"code":"LUOI_HEO","name":"Lưỡi heo","new_price":130000},
+      {"code":"TAI_HEO","name":"Tai heo","new_price":120000},
+      {"code":"TIM_HEO","name":"Tim heo","new_price":160000},
+      {"code":"DA_HEO","name":"Da heo","new_price":60000},
+      {"code":"XUONG_ONG_CHAT","name":"Xương ống chặt","new_price":72000}
+    ]},
+    {"effective_from":"2026-09-15","source_file":"BAO_GIA_COOPMART_15-09_DEN_30-09-2026.xlsx","imported_at":"2026-09-30T05:22:26","products":[
+      {"code":"BA_CHI","name":"BA CHỈ","new_price":132000},
+      {"code":"CAT_HEO","name":"CẬT HEO","new_price":90000},
+      {"code":"COC_LET","name":"CỐC LẾT","new_price":105000},
+      {"code":"CHAN_GIO","name":"CHÂN GIÒ","new_price":87000},
+      {"code":"GIO_SONG","name":"GIÒ SỐNG","new_price":117000},
+      {"code":"LUOI_HEO","name":"LƯỠI HEO","new_price":130000},
+      {"code":"MO_HEO","name":"MƠ HEO","new_price":60000},
+      {"code":"NAC_DAM","name":"NẠC DĂM","new_price":134000},
+      {"code":"NAC_DUI","name":"NẠC ĐÙI","new_price":110000},
+      {"code":"NAC_XAY","name":"NẠC XAY","new_price":112000},
+      {"code":"SUON_NON","name":"SƯỜN NON","new_price":173000},
+      {"code":"TAI_HEO","name":"TAI HEO","new_price":120000},
+      {"code":"TIM_HEO","name":"TIM HEO","new_price":160000},
+      {"code":"THIT_DUI","name":"THỊT ĐÙI","new_price":109000},
+      {"code":"THIT_DUI_KCN","name":"THỊT ĐÙI KCN","new_price":92000},
+      {"code":"THIT_XAY","name":"THỊT XAY","new_price":109000},
+      {"code":"XUONG_DUOI","name":"XƯƠNG ĐUÔI","new_price":82000},
+      {"code":"XUONG_ONG","name":"XƯƠNG ỐNG","new_price":72000}
+    ]}
+  ]
+};
+
+/* ---------- Chuẩn hóa ---------- */
+function normalizeText(text){
+  return String(text||"").toLowerCase().trim()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+    .replace(/đ/g,"d")
+    .replace(/[^a-z0-9\s]/g," ")
+    .replace(/\s+/g," ").trim();
+}
+function parseNumber(v){
+  if(v==null || v==="") return null;
+  if(typeof v==="number") return v>=0?v:null;
+  const m = String(v).replace(/\./g,"").replace(",",".").match(/\d+(\.\d+)?/);
+  if(!m) return null;
+  const n = parseFloat(m[0]);
+  return n>=0?n:null;
+}
+function parseDate(v){
+  if(!v) return null;
+  const s = String(v);
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(m) return s;
+  m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if(m) return m[3]+"-"+String(m[2]).padStart(2,"0")+"-"+String(m[1]).padStart(2,"0");
+  return null;
+}
+
+/* ---------- Đối chiếu mã hàng ---------- */
+function matchProduct(name){
+  const target = normalizeText(name);
+  if(!target) return null;
+  const products = getStore("products", []);
+  let exact = products.filter(p => normalizeText(p.name)===target);
+  if(exact.length===1) return {code:exact[0].code, name:exact[0].name, match_type:"EXACT", confidence:1.0};
+  let aliasHits = [];
+  for(const p of products){
+    for(const a of (p.aliases||[])){
+      if(normalizeText(a)===target){ aliasHits.push(p); break; }
+    }
+  }
+  if(aliasHits.length===1) return {code:aliasHits[0].code, name:aliasHits[0].name, match_type:"ALIAS", confidence:0.98};
+  return null;
+}
+
+/* ---------- Giá theo kỳ ---------- */
+function getPrice(code, deliveryDate){
+  const alias = {"NAC_DAM_XAT":"NAC_DAM","NAC_DAM_XAY":"NAC_DAM"};
+  const lookup = alias[code]||code;
+  const master = getStore("prices", DEFAULT_PRICES);
+  let best=null;
+  for(const ev of (master.events||[])){
+    if(ev.effective_from > deliveryDate) continue;
+    for(const p of (ev.products||[])){
+      if(p.code===lookup){
+        if(!best || ev.effective_from > best.effective_from) best={...ev, product:p};
+      }
+    }
+  }
+  if(!best) return null;
+  return {code, price_code:lookup, price:best.product.new_price, effective_from:best.effective_from, source_file:best.source_file, note:best.product.note};
+}
+function effectivePrices(asOf){
+  const master = getStore("prices", DEFAULT_PRICES);
+  const codes = new Set();
+  for(const ev of (master.events||[])) for(const p of (ev.products||[])) codes.add(p.code);
+  const out=[];
+  for(const c of [...codes].sort()){
+    const g = getPrice(c, asOf);
+    if(g) out.push(g);
+  }
+  return out;
+}
+
+/* ---------- Vision AI: gọi provider ---------- */
+async function callVision(imageDataUrl, prompt){
+  const cfg = getStore("cfg", {base:"",key:"",model:""});
+  if(!cfg.base || !cfg.key || !cfg.model) throw new Error("Chưa cấu hình Provider Vision AI (Cài đặt).");
+  const base = cfg.base.replace(/\/+$/,"");
+  const payload = {
+    model: cfg.model,
+    messages:[
+      {role:"system", content:"Bạn chỉ được trả về một JSON hợp lệ, rút gọn (minified) trên MỘT dòng: không xuống dòng, không thụt lề, không dùng khối <think>...</think>, không markdown, không giải thích."},
+      {role:"user", content:[{type:"text", text:prompt},{type:"image_url", image_url:{url:imageUrl}}]}
+    ],
+    temperature:0,
+    max_tokens:4096,
+    response_format:{type:"json_object"}
+  };
+  const res = await fetch(base+"/chat/completions",{
+    method:"POST",
+    headers:{"Content-Type":"application/json","Authorization":"Bearer "+cfg.key},
+    body: JSON.stringify(payload)
+  });
+  if(!res.ok){
+    let body="";
+    try{ body = await res.text(); }catch(e){}
+    throw new Error("Vision HTTP "+res.status+": "+body.slice(0,500));
+  }
+  const data = await res.json();
+  return (data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content)||"";
+}
+function cleanJson(text){
+  let t = String(text||"").trim();
+  t = t.replace(/<think>[\s\S]*?<\/think>/gi,"");
+  t = t.replace(/```(?:json)?\s*/gi,"").replace(/```/g,"");
+  return t.trim();
+}
+function normalizeItems(data){
+  if(!data || typeof data!=="object") return data;
+  data.document_type = data.document_type || "PHIEU_GIAO_HANG";
+  if(!Array.isArray(data.items)) return data;
+  const out=[];
+  for(const it of data.items){
+    if(Array.isArray(it)){
+      if(it.length<2) continue;
+      out.push({product_name:String(it[0]||"").trim(), final_quantity:parseNumber(it[it.length-1]), confidence:0.85});
+      continue;
+    }
+    if(!it || typeof it!=="object") continue;
+    const q = parseNumber(it.final_quantity ?? it.sau_tru ?? it.quantity ?? it.weight ?? it.kl);
+    const f = (it.final_quantity!=null?parseNumber(it.final_quantity):(q!=null?q:null));
+    out.push({
+      product_name:String(it.product_name||"").trim()||String(it.name||"").trim(),
+      unit: it.unit||null,
+      final_quantity: f ?? q,
+      confidence: (typeof it.confidence==="number"?it.confidence:(f!=null?0.8:0.3))
+    });
+  }
+  data.items = out.filter(x=>x.product_name);
+  return data;
+}
+const VISION_PROMPT = `Đọc toàn bộ phiếu giao hàng CO.OPMART từ ảnh.
+Trả về JSON đúng schema:
+{
+  "document_type": "PHIEU_GIAO_HANG",
+  "date": "YYYY-MM-DD nếu đọc được, ngược lại null",
+  "items": [
+    {"product_name": "tên hàng", "unit": "kg", "final_quantity": <số kg ở cột Trừ % / Khối lượng sau trừ, null nếu trống>}
+  ]
+}
+Chỉ lấy cột Trừ % / Khối lượng sau trừ làm final_quantity. Không lấy Đơn, Thực giao, T.Cộng. Không thêm dòng. Không suy luận. Nếu một dòng trống Trừ % thì final_quantity = null.`;
+
+async function readDocument(photoFile, previewUrl){
+  const dataUrl = await new Promise((res,rej)=>{
+    const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=rej; fr.readAsDataURL(photoFile);
+  });
+  const raw = await callVision(dataUrl, VISION_PROMPT);
+  let data;
+  try{ data = JSON.parse(cleanJson(raw)); }catch(e){ throw new Error("AI trả về JSON không hợp lệ. Xem lại provider/model."); }
+  return normalizeItems(data);
+}
+
+/* ---------- Xử lý phiếu ---------- */
+let currentJob = null; // {day, fileName, rows, skipped, pending, status}
+
+function buildRowsFromDoc(doc){
+  const rows=[], skipped=[];
+  for(const it of (doc.items||[])){
+    if(!it.product_name) continue;
+    const match = matchProduct(it.product_name);
+    if(!match){ skipped.push(it.product_name); continue; }
+    rows.push({
+      code: match.code,
+      name: match.name,
+      match_type: match.match_type,
+      candidate: it.final_quantity,
+      final: null,
+      status: match.match_type==="ALIAS"?"alias":"matched",
+      official_for_revenue: false
+    });
+  }
+  return {rows, skipped};
+}
+
+function setBanMsg(html, cls){
+  const el=$("banMsg"); el.innerHTML=html; el.className="msg "+cls;
+}
+
+async function doProcess(){
+  const file = $("photoInput").files[0];
+  if(!file){ setBanMsg("Hãy chọn ảnh phiếu.","err"); return; }
+  const btn=$("processBtn"); btn.disabled=true; btn.innerHTML='<span class="spinner"></span>Đang xử lý…';
+  setBanMsg("Đang đọc ảnh bằng Vision AI…","info");
+  try{
+    const previewUrl = URL.createObjectURL(file);
+    const doc = await readDocument(file, previewUrl);
+    let day = parseDate($("dayInput").value) || parseDate(doc.date);
+    if(!day) throw new Error("Không xác định được ngày. Hãy nhập ngày.");
+    if(doc.date && parseDate(doc.date) && parseDate(doc.date)!==day){
+      throw new Error("Ngày trên ảnh ("+doc.date+") không khớp ngày yêu cầu ("+day+").");
+    }
+    const {rows, skipped} = buildRowsFromDoc(doc);
+    if(!rows.length) throw new Error("Không nhận diện được sản phẩm nào (kiểm tra provider/model).");
+    currentJob = { day, fileName:file.name, rows, skipped, pending:rows.map((_,i)=>i), status:"draft" };
+    renderReview();
+    $("banMsg").className="";
+    $("banMsg").innerHTML="";
+    $("reviewCard").style.display="block";
+    $("reviewCard").scrollIntoView({behavior:"smooth"});
+  }catch(err){
+    setBanMsg(err.message||String(err), "err");
+  }finally{
+    btn.disabled=false; btn.textContent="Xử lý";
+  }
+}
+
+/* ---------- Render xác nhận ---------- */
+function renderReview(){
+  if(!currentJob) return;
+  const j=currentJob;
+  $("reviewMeta").textContent = "Ngày: "+j.day+" · Ảnh: "+j.fileName+" · Engine: VISION_AI";
+  const tb=$("reviewBody"); tb.innerHTML="";
+  j.rows.forEach((r,i)=>{
+    const tr=document.createElement("tr");
+    let statusTag;
+    if(r.status==="alias") statusTag='<span class="tag pending">ALIAS</span>';
+    else if(r.status==="matched") statusTag='<span class="tag muted">Đã khớp</span>';
+    tr.innerHTML = `
+      <td>${i+1}</td><td>${r.code}</td><td>${r.name}</td>
+      <td class="num">${r.candidate==null?"—":fmtMoney(r.candidate)}</td>
+      <td><input class="qty" data-idx="${i}" type="number" step="0.01" min="0" placeholder="" value="${r.final!=null?r.final:""}"></td>
+      <td>${statusTag}</td>`;
+    tb.appendChild(tr);
+  });
+  const sk=$("reviewSkipped");
+  if(j.skipped && j.skipped.length){
+    sk.innerHTML = '<div class="msg info"><b>Chưa khớp mã ('+j.skipped.length+'):</b> '+j.skipped.map(s=>'<span class="tag skip" style="margin:2px">'+escapeHtml(s)+'</span>').join(" ")+'</div>';
+  }else sk.innerHTML="";
+}
+function escapeHtml(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+
+function collectFinalValues(){
+  if(!currentJob) return null;
+  const vals=[];
+  document.querySelectorAll(".qty").forEach(inp=>{
+    const idx=+inp.dataset.idx;
+    const raw=inp.value.trim();
+    vals.push({idx, value: raw===""?null:parseNumber(raw)});
+  });
+  return vals;
+}
+
+function confirmJob(){
+  if(!currentJob) return;
+  const vals=collectFinalValues();
+  let confirmed=0;
+  for(const v of vals){
+    if(v.value==null) { currentJob.rows[v.idx].final=null; currentJob.rows[v.idx].official_for_revenue=false; continue; }
+    currentJob.rows[v.idx].final = v.value;
+    currentJob.rows[v.idx].official_for_revenue = true;
+    currentJob.rows[v.idx].status = currentJob.rows[v.idx].status==="alias"?"alias_confirmed":"confirmed";
+    confirmed++;
+  }
+  currentJob.pending = currentJob.rows.filter(r=>!r.official_for_revenue).map((_,i)=>i);
+  currentJob.status = "confirmed";
+  // Tính doanh thu
+  const revenue = computeRevenue(currentJob);
+  currentJob.revenue = revenue;
+  saveDaily(currentJob);
+  renderResultAfterConfirm();
+  switchTab("doi");
+  renderPendingList(); renderDailyList();
+}
+
+function saveDaily(job){
+  const daily = getStore("daily", {});
+  daily[job.day] = {
+    day: job.day,
+    fileName: job.fileName,
+    rows: job.rows,
+    skipped: job.skipped||[],
+    revenue: job.revenue||null,
+    confirmedAt: new Date().toISOString(),
+    status: "confirmed"
+  };
+  setStore("daily", daily);
+}
+
+function computeRevenue(job){
+  const rows=[];
+  let totalAmount=0, totalQty=0, missingPrice=0;
+  for(const r of job.rows){
+    if(!r.official_for_revenue || r.final==null) continue;
+    const g = getPrice(r.code, job.day);
+    const qty = r.final;
+    let amount=null;
+    let price=null;
+    if(g){ price=g.price; amount=+(qty*price).toFixed(2); }
+    else missingPrice++;
+    rows.push({code:r.code, name:r.name, unit:"kg", quantity:qty, price, amount, hasPrice:!!g});
+    totalQty+=qty;
+    totalAmount += amount||0;
+  }
+  return {rows, totalAmount, totalQty, missingPrice, day:job.day};
+}
+
+function renderResultAfterConfirm(){
+  const rv = currentJob.revenue;
+  const el = $("reviewMsg");
+  if(rv.missingPrice){
+    el.className="msg warn";
+    el.innerHTML = "Đã chốt. LƯU Ý: "+rv.missingPrice+" dòng chưa có giá hiệu lực (bỏ qua trong tổng).";
+  } else {
+    el.className="msg ok";
+    el.innerHTML = "Đã chốt &amp; tính doanh thu: <b>"+fmtMoney(rv.totalAmount)+" đ</b> ("+rv.totalQty+" kg).";
+  }
+}
+
+/* ---------- Đối chiếu ---------- */
+function renderPendingList(){
+  const daily = getStore("daily", {});
+  const el=$("pendingList");
+  const days = Object.keys(daily).sort().reverse();
+  const pending = days.filter(d=> daily[d].status==="confirmed" && daily[d].revenue && daily[d].revenue.missingPrice>0);
+  if(!pending.length){ el.innerHTML='<div class="ph">Không có phiếu nào thiếu giá.</div>'; return; }
+  el.innerHTML = pending.map(d=>{
+    const r=daily[d].revenue;
+    return '<div class="card" style="padding:10px"><div class="row-flex"><b>'+d+'</b>'
+      +'<span class="tag warn">Thiếu giá: '+r.missingPrice+'</span>'
+      +'<button class="btn secondary" data-day="'+d+'" onclick="openDay(\''+d+'\')">Xem</button></div></div>';
+  }).join("");
+}
+
+function renderDailyList(){
+  const daily = getStore("daily", {});
+  const el=$("dailyList");
+  const days = Object.keys(daily).sort().reverse();
+  if(!days.length){ el.innerHTML='<div class="ph">Chưa có phiếu nào.</div>'; return; }
+  el.innerHTML = days.map(d=>{
+    const rec=daily[d];
+    const n = rec.rows.filter(r=>r.official_for_revenue).length;
+    const total = rec.revenue?rec.revenue.totalAmount:null;
+    return '<div class="card" style="padding:10px"><div class="row-flex">'
+      +'<b>'+d+'</b><span class="tag muted">'+n+' dòng</span>'
+      +'<span class="tag '+(total!=null?'ok':'pending')+'">'+(total!=null?fmtMoney(total)+' đ':'chưa chốt')+'</span>'
+      +'<button class="btn secondary" data-day="'+d+'" onclick="openDay(\''+d+'\')">Xem</button>'
+      +'</div></div>';
+  }).join("");
+}
+
+function openDay(day){
+  const daily = getStore("daily", {});
+  const rec = daily[day];
+  if(!rec) return;
+  currentJob = { day, rows: rec.rows, skipped: rec.skipped||[], revenue: rec.revenue||null, status: rec.status };
+  switchTab("ban");
+  $("reviewCard").style.display="block";
+  $("reviewMeta").textContent = "Ngày: "+day+" · (đã lưu)";
+  renderReview();
+  // show readonly note
+  $("reviewMsg").className="msg info";
+  $("reviewMsg").innerHTML = rec.revenue? "Đã chốt. Tổng: <b>"+fmtMoney(rec.revenue.totalAmount)+" đ</b>." : "Phiếu chưa chốt doanh thu.";
+}
+
+/* ---------- Báo cáo ---------- */
+function renderDayReport(){
+  const day = parseDate($("repDay").value);
+  const el=$("dayRep");
+  if(!day){ el.innerHTML=""; return; }
+  const daily = getStore("daily", {});
+  const rec = daily[day];
+  if(!rec || !rec.revenue){ el.innerHTML='<div class="msg info">Không có doanh thu cho ngày '+day+'.</div>'; return; }
+  const rv=rec.revenue;
+  el.innerHTML = reportTable(rv.rows, rv.totalQty, rv.totalAmount, day);
+}
+function reportTable(rows, totalQty, totalAmount, title){
+  let html = '<div class="stat"><div class="box"><b>'+fmtMoney(totalAmount)+'</b><span>đ (tổng)</span></div>'
+    +'<div class="box"><b>'+totalQty+'</b><span>kg</span></div></div>';
+  html += '<div class="table-wrap"><table><thead><tr>'
+    +'<th>Mã</th><th>Mặt hàng</th><th class="num">Khối lượng</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th>'
+    +'</tr></thead><tbody>';
+  for(const r of rows){
+    html += '<tr><td>'+r.code+'</td><td>'+escapeHtml(r.name)+'</td>'
+      +'<td class="num">'+r.quantity+'</td>'
+      +'<td class="num">'+(r.price?fmtMoney(r.price):'<span class="tag skip">thiếu giá</span>')+'</td>'
+      +'<td class="num">'+(r.amount!=null?fmtMoney(r.amount):"—")+'</td></tr>';
+  }
+  html += '</tbody></table></div>';
+  return html;
+}
+function renderPeriodReport(){
+  const from=parseDate($("repFrom").value), to=parseDate($("repTo").value);
+  const el=$("periodRep");
+  if(!from||!to){ el.innerHTML=""; return; }
+  if(to<from){ el.innerHTML='<div class="msg err">Đến ngày phải >= Từ ngày.</div>'; return; }
+  const daily = getStore("daily", {});
+  const agg={}; const sources=[];
+  for(const d of Object.keys(daily).sort()){
+    if(d<from||d>to) continue;
+    const rec=daily[d]; if(!rec.revenue) continue;
+    sources.push(d);
+    for(const r of rec.revenue.rows){
+      if(r.amount==null) continue;
+      if(!agg[r.code]) agg[r.code]={code:r.code,name:r.name,quantity:0,amount:0};
+      agg[r.code].quantity+=r.quantity; agg[r.code].amount+=r.amount;
+    }
+  }
+  if(!sources.length){ el.innerHTML='<div class="msg info">KHÔNG CÓ DOANH THU TRONG KỲ.</div>'; return; }
+  const rows=Object.values(agg).sort((a,b)=>b.amount-a.amount);
+  const tQty=rows.reduce((s,r)=>s+r.quantity,0), tAmt=rows.reduce((s,r)=>s+r.amount,0);
+  el.innerHTML = '<div class="muted" style="margin-bottom:6px">Kỳ: '+from+' → '+to+' · '+sources.length+' ngày có dữ liệu</div>'
+    + reportTable(rows,tQty,tAmt,from);
+}
+function exportPeriodExcel(){
+  const from=parseDate($("repFrom").value), to=parseDate($("repTo").value);
+  const daily = getStore("daily", {});
+  const agg={}; const sources=[];
+  for(const d of Object.keys(daily).sort()){
+    if(d<from||d>to) continue;
+    const rec=daily[d]; if(!rec.revenue) continue;
+    sources.push(d);
+    for(const r of rec.revenue.rows){
+      if(r.amount==null) continue;
+      if(!agg[r.code]) agg[r.code]={code:r.code,name:r.name,quantity:0,amount:0};
+      agg[r.code].quantity+=r.quantity; agg[r.code].amount+=r.amount;
+    }
+  }
+  const rows=Object.values(agg).sort((a,b)=>b.amount-a.amount);
+  const aoa=[["MÃ HÀNG","MẶT HÀNG","KHỐI LƯỢNG (KG)","ĐƠN GIÁ","THÀNH TIỀN"]];
+  let tA=0,tQ=0;
+  for(const r of rows){ aoa.push([r.code,r.name,r.quantity,"",r.amount]); tA+=r.amount; tQ+=r.quantity; }
+  aoa.push([]); aoa.push(["TỔNG", "", tQ, "", tA]);
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Doanh thu");
+  const fname = "COOPMART_DOANH_THU_"+(from?from.replace(/-/g,""):"")+"_"+ (to?to.replace(/-/g,""):"") +".xlsx";
+  XLSX.writeFile(wb, fname);
+  $("periodRep").insertAdjacentHTML("beforeend",'<div class="msg ok">Đã xuất: '+fname+'</div>');
+}
+
+/* ---------- Giá ---------- */
+function renderPrices(){
+  const asOf = parseDate($("priceAsOf").value);
+  const prices = effectivePrices(asOf);
+  const tb=$("priceBody"); tb.innerHTML="";
+  for(const p of prices){
+    const tr=document.createElement("tr");
+    tr.innerHTML='<td>'+p.code+'</td><td>'+escapeHtml(p.note||"")+'</td><td class="num">'+fmtMoney(p.price)+'</td><td>'+p.effective_from+'</td>';
+    tb.appendChild(tr);
+  }
+}
+function addPrice(){
+  const code=$("newCode").value.trim().toUpperCase().replace(/[^A-Z0-9_]/g,"");
+  const price=parseNumber($("newPrice").value);
+  const eff=parseDate($("newEff").value);
+  const el=$("addPriceMsg");
+  if(!code||price==null||!eff){ el.className="msg err"; el.textContent="Cần đủ mã hàng, giá mới và ngày hiệu lực."; return; }
+  const master=getStore("prices", DEFAULT_PRICES);
+  const existing=master.events||[];
+  // chặn trùng ngày+nguồn (giữ nguyên tắc)
+  const ev={effective_from:eff, source_file:"WEB_MANUAL_"+eff, imported_at:new Date().toISOString(), products:[{code,name:code,new_price:price,note:null}]};
+  existing.push(ev);
+  existing.sort((a,b)=>a.effective_from<b.effective_from?-1:1);
+  master.events=existing;
+  setStore("prices", master);
+  // đảm bảo mã có trong danh mục
+  const prods=getStore("products",[]);
+  if(!prods.find(p=>p.code===code)){
+    prods.push({code,name:code,aliases:[]});
+    setStore("products",prods);
+  }
+  el.className="msg ok";
+  el.textContent="Đã áp dụng giá "+code+": "+fmtMoney(price)+" đ từ "+eff+".";
+  $("newPrice").value=""; renderPrices();
+}
+
+/* ---------- Cài đặt ---------- */
+function loadCfg(){
+  const cfg=getStore("cfg",{base:"",key:"",model:""});
+  $("cfgBase").value=cfg.base; $("cfgKey").value=cfg.key; $("cfgModel").value=cfg.model;
+}
+function saveCfg(){
+  const cfg={base:$("cfgBase").value.trim(), key:$("cfgKey").value.trim(), model:$("cfgModel").value.trim()};
+  setStore("cfg",cfg);
+  const el=$("cfgMsg"); el.className="msg ok"; el.textContent="Đã lưu cấu hình.";
+}
+async function testCfg(){
+  const cfg={base:$("cfgBase").value.trim(), key:$("cfgKey").value.trim(), model:$("cfgModel").value.trim()};
+  const el=$("cfgMsg");
+  if(!cfg.base||!cfg.key||!cfg.model){ el.className="msg err"; el.textContent="Nhập đủ Base URL, API key, model."; return; }
+  el.className="msg info"; el.innerHTML='<span class="spinner"></span>Đang kiểm tra…';
+  try{
+    const res=await fetch(cfg.base.replace(/\/+$/,"")+"/models",{headers:{"Authorization":"Bearer "+cfg.key}});
+    if(res.ok){ el.className="msg ok"; el.textContent="Kết nối OK ("+res.status+")."; }
+    else { el.className="msg err"; el.textContent="HTTP "+res.status+" — kiểm tra lại Base URL/key."; }
+  }catch(e){ el.className="msg err"; el.textContent="Lỗi mạng: "+e.message; }
+}
+
+/* ---------- Sao lưu ---------- */
+function exportData(){
+  const data={products:getStore("products",[]), prices:getStore("prices", DEFAULT_PRICES), daily:getStore("daily",{}), cfg:getStore("cfg",{})};
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="hai-excelcoop-backup.json"; a.click();
+}
+function importData(file){
+  const fr=new FileReader();
+  fr.onload=()=>{
+    try{
+      const data=JSON.parse(fr.result);
+      if(data.products) setStore("products",data.products);
+      if(data.prices) setStore("prices",data.prices);
+      if(data.daily) setStore("daily",data.daily);
+      const el=$("dataMsg"); el.className="msg ok"; el.textContent="Đã nhập dữ liệu.";
+      renderPrices(); renderDailyList(); renderPendingList();
+    }catch(e){ const el=$("dataMsg"); el.className="msg err"; el.textContent="File không hợp lệ."; }
+  };
+  fr.readAsText(file);
+}
+function resetData(){
+  if(!confirm("Khôi phục toàn bộ dữ liệu gốc? Hành động này xoá hết dữ liệu đã nhập.")) return;
+  localStorage.removeItem("hai_products"); localStorage.removeItem("hai_prices");
+  localStorage.removeItem("hai_daily"); localStorage.removeItem("hai_cfg");
+  seedData(); renderAll();
+}
+
+/* ---------- Tabs ---------- */
+function switchTab(name){
+  document.querySelectorAll("section").forEach(s=>s.classList.remove("active"));
+  document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+  $("tab-"+name).classList.add("active");
+  document.querySelector('nav button[data-tab="'+name+'"]').classList.add("active");
+}
+function renderAll(){ renderPrices(); renderDailyList(); renderPendingList(); }
+
+/* ---------- Events ---------- */
+document.querySelectorAll("nav button").forEach(b=>{
+  b.addEventListener("click", ()=>switchTab(b.dataset.tab));
+});
+$("drop").addEventListener("click", ()=>$("photoInput").click());
+$("photoInput").addEventListener("change", e=>{
+  if(e.target.files.length){ $("drop").textContent="📎 "+e.target.files[0].name; }
+});
+const dropArea=$("drop");
+["dragover","dragenter"].forEach(ev=>dropArea.addEventListener(ev,e=>{e.preventDefault();dropArea.classList.add("drag");}));
+["dragleave","drop"].forEach(ev=>dropArea.addEventListener(ev,e=>{e.preventDefault();dropArea.classList.remove("drag");}));
+dropArea.addEventListener("drop",e=>{
+  const f=e.dataTransfer.files[0];
+  if(f){ const dt=new DataTransfer(); dt.items.add(f); $("photoInput").files=dt.files; $("drop").textContent="📎 "+f.name; }
+});
+$("processBtn").addEventListener("click", doProcess);
+$("reviewBody").addEventListener("input", e=>{
+  if(e.target.classList.contains("qty")){
+    const idx=+e.target.dataset.idx;
+    const v=parseNumber(e.target.value);
+    currentJob.rows[idx].final = (e.target.value.trim()===""?null:v);
+    currentJob.rows[idx].official_for_revenue = (v!=null);
+  }
+});
+$("confirmBtn").addEventListener("click", confirmJob);
+$("saveDraftBtn").addEventListener("click", ()=>{
+  if(!currentJob) return;
+  confirmJob(); // đối với bản đơn giản: chốt = lưu
+});
+$("repDayBtn").addEventListener("click", renderDayReport);
+$("repPeriodBtn").addEventListener("click", renderPeriodReport);
+$("exportPeriodBtn").addEventListener("click", exportPeriodExcel);
+$("priceShowBtn").addEventListener("click", renderPrices);
+$("addPriceBtn").addEventListener("click", addPrice);
+$("cfgSave").addEventListener("click", saveCfg);
+$("cfgTest").addEventListener("click", testCfg);
+$("exportDataBtn").addEventListener("click", exportData);
+$("importDataBtn").addEventListener("click", ()=>$("importDataFile").click());
+$("importDataFile").addEventListener("change", e=>{ if(e.target.files[0]) importData(e.target.files[0]); });
+$("resetBtn").addEventListener("click", resetData);
+
+/* ---------- Init ---------- */
+seedData();
+loadCfg();
+renderAll();
+</script>
+</body>
+</html>
