@@ -64,6 +64,24 @@
   .hidden{display:none!important}
   .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
   .ph{color:var(--muted);font-size:12px;padding:8px 0}
+  /* ===== Chatbot ===== */
+  #chatFab{position:fixed;right:16px;bottom:18px;width:54px;height:54px;border-radius:50%;border:none;background:var(--green);color:#fff;font-size:24px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:40}
+  #chatPanel{position:fixed;right:12px;bottom:84px;width:min(92vw,380px);height:min(70vh,560px);background:#fff;border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;box-shadow:0 8px 30px rgba(0,0,0,.22);z-index:45;overflow:hidden}
+  #chatHeader{background:var(--green);color:#fff;padding:12px 14px;font-weight:700;font-size:14px;display:flex;justify-content:space-between;align-items:center}
+  #chatClose{background:none;border:none;color:#fff;font-size:18px;cursor:pointer}
+  #chatBody{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#f8faf8}
+  .bub{max-width:85%;padding:9px 12px;border-radius:12px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+  .bub.user{align-self:flex-end;background:var(--green);color:#fff;border-bottom-right-radius:3px}
+  .bub.bot{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:3px}
+  .bub.err{align-self:flex-start;background:#fbe9e7;color:var(--bad);border:1px solid #f0c4bf}
+  #chatQuick{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--line);background:#fff}
+  #chatQuick .q{font-size:11px;padding:5px 9px;border-radius:20px;border:1px solid var(--line);background:#f0f5f1;color:var(--green-d);cursor:pointer}
+  #chatInputRow{display:flex;gap:6px;padding:10px;background:#fff;border-top:1px solid var(--line)}
+  #chatInput{flex:1;resize:none;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14px;min-height:40px;max-height:96px;font-family:inherit}
+  #chatSend{width:44px;border-radius:10px;border:none;background:var(--green);color:#fff;font-size:18px;cursor:pointer}
+  #chatConfirmBar{border-top:1px solid var(--line);padding:10px 12px;background:#fff7ec}
+  #chatConfirmBtns{display:flex;gap:8px;margin-top:8px}
+  #chatConfirmBtns .btn{flex:1;padding:9px}
 </style>
 </head>
 <body>
@@ -226,6 +244,32 @@
     </div>
   </section>
 </main>
+
+<!-- ============ CHATBOT ============ -->
+<button id="chatFab" aria-label="Trợ lý AI">💬</button>
+<div id="chatPanel" class="hidden">
+  <div id="chatHeader">
+    <span>🤖 Trợ lý AI — HAI Excel</span>
+    <button id="chatClose" aria-label="Đóng">✕</button>
+  </div>
+  <div id="chatBody"></div>
+  <div id="chatQuick">
+    <button class="q" data-q="Xem doanh thu hôm nay">📊 Doanh thu hôm nay</button>
+    <button class="q" data-q="Xem bảng giá hiện tại">💵 Bảng giá</button>
+    <button class="q" data-q="Có bao nhiêu sản phẩm?">📦 Số sản phẩm</button>
+  </div>
+  <div id="chatInputRow">
+    <textarea id="chatInput" placeholder="Nhập câu hỏi..." rows="1"></textarea>
+    <button id="chatSend">➤</button>
+  </div>
+  <div id="chatConfirmBar" class="hidden">
+    <div class="muted" id="chatConfirmText"></div>
+    <div id="chatConfirmBtns">
+      <button class="btn" id="chatConfirmYes">Xác nhận</button>
+      <button class="btn secondary" id="chatConfirmNo">Hủy</button>
+    </div>
+  </div>
+</div>
 
 <script>
 "use strict";
@@ -967,6 +1011,246 @@ async function pullDataFromGoogleDrive(silent){
     return false;
   }
 }
+
+/* ============================================================
+   CHATBOT (dùng chung provider AI ở Cài đặt)
+   - Trả lời câu hỏi về dữ liệu.
+   - Mọi thay đổi dữ liệu đều cần Xác nhận (không auto-save).
+   ============================================================ */
+const chat = {
+  open: false,
+  messages: [],
+  lastAction: null
+};
+function todayISO(){
+  const d = new Date();
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function buildChatContext(){
+  const products = getStore("products", []);
+  const master = getStore("prices", DEFAULT_PRICES);
+  const daily = getStore("daily", {});
+  const now = todayISO();
+  const prices = effectivePrices(now).map(p => ({code:p.code, price:p.price, effective_from:p.effective_from}));
+  const days = Object.keys(daily).sort().reverse().slice(0,31).map(d => {
+    const r = daily[d];
+    const total = r.revenue ? r.revenue.totalAmount : null;
+    const missing = r.revenue ? r.revenue.missingPrice : 0;
+    return {day:d, total, rows:r.rows.length, missing_price:missing, status:r.status};
+  });
+  return {
+    products: products.map(p => ({code:p.code, name:p.name})),
+    price_events: (master.events||[]).length,
+    current_prices: prices,
+    days,
+    today: now
+  };
+}
+function chatSystemPrompt(ctx){
+  return `Bạn là trợ lý AI của app "HAI Excel 2 — CO.OPMART" (quản lý phiếu giao hàng và doanh thu).
+Dữ liệu hiện tại (THỜI ĐIỂM: ${ctx.today}):
+- Sản phẩm (${ctx.products.length}): ${ctx.products.map(p=>p.code+" ("+p.name+")").join(", ") || "chưa có"}.
+- Số kỳ giá: ${ctx.price_events}. GIÁ HIỆN TẠI: ${ctx.current_prices.map(p=>p.code+"="+p.price).join(", ") || "chưa có"}.
+- Phiếu/doanh thu theo ngày (mới nhất trước): ${ctx.days.map(d=>d.day+"(tổng="+(d.total==null?"chưa chốt":d.total)+", "+d.rows+" dòng, thiếu giá="+d.missing_price+")").join("; ") || "chưa có phiếu nào"}.
+
+QUY TẮC:
+1. Trả lời bằng tiếng Việt, ngắn gọn, rõ ràng.
+2. Nếu người dùng CHỈ hỏi (xem doanh thu, giá, sản phẩm, phiếu...) → trả lời trực tiếp.
+3. Nếu người dùng yêu cầu THAY ĐỔI dữ liệu (thêm/sửa giá, thêm sản phẩm, sửa khối lượng phiếu, xóa ngày) → KHÔNG tự thực hiện.
+   Thay vào đó, trả lời mô tả việc sẽ làm, rồi ở DÒNG CUỐI cùng thêm một JSON hành động trong cặp thẻ:
+   __ACTION__ {"type":"...","..."} __ENDACTION__
+   Chỉ chứa MỘT action. Các type hợp lệ:
+   - {"type":"add_price","code":"MÃ","price":<số>,"effective_from":"YYYY-MM-DD"}
+   - {"type":"add_product","code":"MÃ","name":"Tên"}
+   - {"type":"set_slip_qty","day":"YYYY-MM-DD","code":"MÃ","quantity":<số>}
+   - {"type":"delete_day","day":"YYYY-MM-DD"}
+4. Nếu thiếu thông tin để thực hiện (vd thiếu giá, thiếu ngày), hãy hỏi lại người dùng cho đủ.
+5. Không bịa chế thông tin không có. Không tự tạo mã khi chưa chắc chắn.`;
+}
+async function chatRequest(messages){
+  const cfg = getStore("cfg", {base:"",key:"",model:""});
+  if(!cfg.base || !cfg.key || !cfg.model) throw new Error("Chưa cấu hình provider AI (Cài đặt).");
+  const base = cfg.base.replace(/\/+$/,"");
+  const payload = { model:cfg.model, messages, temperature:0.3, max_tokens:1024 };
+  const res = await fetch(base+"/chat/completions",{
+    method:"POST",
+    headers:{"Content-Type":"application/json","Authorization":"Bearer "+cfg.key},
+    body: JSON.stringify(payload)
+  });
+  if(!res.ok){
+    let b=""; try{ b = await res.text(); }catch(e){}
+    throw new Error("AI HTTP "+res.status+": "+b.slice(0,300));
+  }
+  const data = await res.json();
+  return (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
+}
+function parseAction(text){
+  const m = String(text).match(/__ACTION__([\s\S]*?)__ENDACTION__/);
+  if(!m) return null;
+  try { return JSON.parse(m[1].trim()); } catch(e){ return null; }
+}
+function botSay(text, kind){
+  const body = $("chatBody");
+  const div = document.createElement("div");
+  div.className = "bub " + (kind||"bot");
+  div.textContent = text;
+  body.appendChild(div);
+  body.scrollTop = body.scrollHeight;
+}
+function userSay(text){
+  const body = $("chatBody");
+  const div = document.createElement("div");
+  div.className = "bub user";
+  div.textContent = text;
+  body.appendChild(div);
+  body.scrollTop = body.scrollHeight;
+}
+function chatTyping(on){
+  const send = $("chatSend");
+  const inp = $("chatInput");
+  if(on){ send.disabled = true; send.textContent = "…"; inp.disabled = true; }
+  else { send.disabled = false; send.textContent = "➤"; inp.disabled = false; }
+}
+function showChatConfirm(text, action){
+  chat.lastAction = action;
+  $("chatConfirmText").textContent = text;
+  $("chatConfirmBar").classList.remove("hidden");
+}
+function hideChatConfirm(){
+  chat.lastAction = null;
+  $("chatConfirmBar").classList.add("hidden");
+}
+async function handleUserMessage(raw){
+  const text = raw.trim();
+  if(!text) return;
+  userSay(text);
+  chatTyping(true);
+  try{
+    const ctx = buildChatContext();
+    const messages = [
+      {role:"system", content: chatSystemPrompt(ctx)},
+      ...chat.messages,
+      {role:"user", content: text}
+    ];
+    const reply = await chatRequest(messages);
+    chat.messages.push({role:"user", content:text}, {role:"assistant", content: reply});
+    if(chat.messages.length > 20) chat.messages.splice(0, chat.messages.length-20);
+    const action = parseAction(reply);
+    const cleanReply = reply.replace(/__ACTION__[\s\S]*?__ENDACTION__/,"").trim();
+    botSay(cleanReply || "(đã nhận yêu cầu)");
+    if(action){
+      showChatConfirm("⚠️ Chatbot muốn thực hiện thay đổi: "+JSON.stringify(action), action);
+    }
+  }catch(err){
+    botSay("❌ "+err.message, "err");
+  }finally{
+    chatTyping(false);
+  }
+}
+function executeChatAction(action){
+  try{
+    if(!action || !action.type) throw new Error("Hành động không hợp lệ.");
+    switch(action.type){
+      case "add_price": case "update_price": {
+        const code = String(action.code||"").toUpperCase().replace(/[^A-Z0-9_]/g,"");
+        const price = parseNumber(action.price);
+        const eff = parseDate(action.effective_from);
+        if(!code || price==null || !eff) throw new Error("Thiếu mã/giá/ngày hiệu lực.");
+        applyPriceByCode(code, price, eff);
+        botSay("✅ Đã cập nhật giá "+code+" = "+fmtMoney(price)+" đ (hiệu lực từ "+eff+").");
+        break;
+      }
+      case "add_product": {
+        const code = String(action.code||"").toUpperCase().replace(/[^A-Z0-9_]/g,"");
+        const name = String(action.name||"").trim();
+        if(!code || !name) throw new Error("Thiếu mã hoặc tên.");
+        const prods = getStore("products", []);
+        if(!prods.find(p=>p.code===code)){
+          prods.push({code, name, aliases:[]});
+          setStore("products", prods);
+          botSay("✅ Đã thêm sản phẩm "+code+" ("+name+").");
+        } else botSay("ℹ️ Mã "+code+" đã tồn tại.");
+        break;
+      }
+      case "set_slip_qty": {
+        const day = parseDate(action.day);
+        const code = String(action.code||"").toUpperCase().replace(/[^A-Z0-9_]/g,"");
+        const qty = parseNumber(action.quantity);
+        if(!day || !code || qty==null) throw new Error("Thiếu ngày/mã/khối lượng.");
+        const daily = getStore("daily", {});
+        const rec = daily[day];
+        if(!rec) throw new Error("Không có phiếu ngày "+day+".");
+        const row = rec.rows.find(r=>r.code===code);
+        if(!row) throw new Error("Không tìm thấy mã "+code+" trong phiếu "+day+".");
+        row.final = qty; row.official_for_revenue = true; row.status="confirmed";
+        rec.revenue = computeRevenue({day, rows: rec.rows});
+        rec.confirmedAt = new Date().toISOString();
+        daily[day] = rec; setStore("daily", daily);
+        botSay("✅ Đã cập nhật khối lượng "+code+" = "+qty+" kg (ngày "+day+") và tính lại doanh thu.");
+        break;
+      }
+      case "delete_day": {
+        const day = parseDate(action.day);
+        if(!day) throw new Error("Thiếu ngày.");
+        const daily = getStore("daily", {});
+        if(!daily[day]) throw new Error("Không có phiếu ngày "+day+".");
+        delete daily[day]; setStore("daily", daily);
+        botSay("✅ Đã xóa phiếu ngày "+day+".");
+        break;
+      }
+      default: throw new Error("Loại hành động chưa hỗ trợ: "+action.type);
+    }
+    renderAll();
+  }catch(err){
+    botSay("❌ "+err.message, "err");
+  }
+}
+function applyPriceByCode(code, price, eff){
+  const master = getStore("prices", DEFAULT_PRICES);
+  const existing = master.events || [];
+  const ev = {effective_from:eff, source_file:"CHAT_"+eff, imported_at:new Date().toISOString(), products:[{code, name:code, new_price:price, note:null}]};
+  existing.push(ev);
+  existing.sort((a,b)=> a.effective_from < b.effective_from ? -1 : 1);
+  master.events = existing;
+  setStore("prices", master);
+  const prods = getStore("products", []);
+  if(!prods.find(p=>p.code===code)){ prods.push({code, name:code, aliases:[]}); setStore("products", prods); }
+}
+function openChat(){
+  chat.open = true;
+  $("chatPanel").classList.remove("hidden");
+  $("chatFab").textContent = "✕";
+  if(!$("chatBody").children.length){
+    botSay("Xin chào! Mình là trợ lý của HAI Excel. Mình có thể xem doanh thu, bảng giá, sản phẩm, phiếu. Nếu bạn muốn thay đổi dữ liệu, mình sẽ đề xuất và cần bạn Xác nhận.");
+  }
+}
+function closeChat(){
+  chat.open = false;
+  $("chatPanel").classList.add("hidden");
+  $("chatFab").textContent = "💬";
+  hideChatConfirm();
+}
+$("chatFab").addEventListener("click", ()=> chat.open ? closeChat() : openChat());
+$("chatClose").addEventListener("click", closeChat);
+$("chatSend").addEventListener("click", ()=>{
+  const v = $("chatInput").value;
+  if(!v.trim()) return;
+  $("chatInput").value = "";
+  handleUserMessage(v);
+});
+$("chatInput").addEventListener("keydown", e=>{
+  if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); $("chatSend").click(); }
+});
+document.querySelectorAll("#chatQuick .q").forEach(b=>{
+  b.addEventListener("click", ()=> handleUserMessage(b.dataset.q));
+});
+$("chatConfirmYes").addEventListener("click", ()=>{
+  if(chat.lastAction){ executeChatAction(chat.lastAction); hideChatConfirm(); }
+});
+$("chatConfirmNo").addEventListener("click", ()=>{
+  hideChatConfirm();
+  botSay("Đã hủy thay đổi.");
+});
 
 /* ---------- Tabs ---------- */
 function switchTab(name){
