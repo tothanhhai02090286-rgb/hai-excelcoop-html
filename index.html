@@ -860,10 +860,20 @@ async function testCfg(){
   if(!cfg.base||!cfg.key||!cfg.model){ el.className="msg err"; el.textContent="Nhập đủ Base URL, API key, model."; return; }
   el.className="msg info"; el.innerHTML='<span class="spinner"></span>Đang kiểm tra…';
   try{
-    const res=await fetch(cfg.base.replace(/\/+$/,"")+"/models",{headers:{"Authorization":"Bearer "+cfg.key}});
-    if(res.ok){ el.className="msg ok"; el.textContent="Kết nối OK ("+res.status+")."; }
-    else { el.className="msg err"; el.textContent="HTTP "+res.status+" — kiểm tra lại Base URL/key."; }
-  }catch(e){ el.className="msg err"; el.textContent="Lỗi mạng: "+e.message; }
+    const base=cfg.base.replace(/\/+$/,"");
+    const res=await fetch(base+"/chat/completions",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+cfg.key},
+      body: JSON.stringify({model:cfg.model, messages:[{role:"user", content:"ping"}], max_tokens:5})
+    });
+    if(res.ok){ el.className="msg ok"; el.textContent="Kết nối OK. Model đã sẵn sàng."; }
+    else {
+      let b=""; try{ b=await res.text(); }catch(e){}
+      const detail = b.match(/"message"\s*:\s*"([^"]*)"/) || b.match(/"error"\s*:\s*{[\s\S]*?"message"\s*:\s*"([^"]*)"/);
+      el.className="msg err";
+      el.textContent = "HTTP "+res.status+(detail?": "+detail[1]:"")+" — kiểm tra lại Base URL/key/model.";
+    }
+  }catch(e){ el.className="msg err"; el.textContent="Lỗi mạng: "+e.message+". Kiểm tra CORS/Base URL."; }
 }
 
 /* ---------- Sao lưu ---------- */
