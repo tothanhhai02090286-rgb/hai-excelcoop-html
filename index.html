@@ -89,6 +89,8 @@
   #chatInputRow{display:flex;gap:6px;padding:10px;background:#fff;border-top:1px solid var(--line)}
   #chatInput{flex:1;resize:none;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14px;min-height:40px;max-height:96px;font-family:inherit}
   #chatSend{width:44px;border-radius:10px;border:none;background:var(--green);color:#fff;font-size:18px;cursor:pointer}
+  #chatMic{width:44px;border-radius:10px;border:none;background:#eef4ef;color:var(--green-d);font-size:18px;cursor:pointer}
+  #chatMic.on{background:#fbe9d9;color:var(--warn)}
   #chatConfirmBar{border-top:1px solid var(--line);padding:10px 12px;background:#fff7ec}
   #chatConfirmBtns{display:flex;gap:8px;margin-top:8px}
   #chatConfirmBtns .btn{flex:1;padding:9px}
@@ -286,6 +288,7 @@
   </div>
   <div id="chatInputRow">
     <textarea id="chatInput" placeholder="Nhập câu hỏi..." rows="1"></textarea>
+    <button id="chatMic" aria-label="Ra lệnh bằng giọng nói">🎤</button>
     <button id="chatSend">➤</button>
   </div>
   <div id="chatConfirmBar" class="hidden">
@@ -1555,6 +1558,48 @@ $("chatConfirmNo").addEventListener("click", ()=>{
   botSay("Đã hủy thay đổi.");
 });
 
+/* ---------- Voice (mic) cho chatbot ---------- */
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let chatRec = null;
+let chatListening = false;
+function chatStopListening(){
+  chatListening = false;
+  const b = $("chatMic"); if(b) b.classList.remove("on");
+  if(chatRec){ try{ chatRec.stop(); }catch(e){} }
+}
+function initChatMic(){
+  const micBtn = $("chatMic");
+  if(!micBtn) return;
+  if(!SpeechRec){ micBtn.style.display = "none"; return; }
+  chatRec = new SpeechRec();
+  chatRec.lang = "vi-VN";
+  chatRec.interimResults = false;
+  chatRec.maxAlternatives = 1;
+  chatRec.onresult = e=>{
+    const txt = (e.results[0] && e.results[0][0] && e.results[0][0].transcript) || "";
+    chatStopListening();
+    $("chatInput").value = txt;
+    if(txt.trim()) handleUserMessage(txt);
+  };
+  chatRec.onerror = e=>{
+    chatStopListening();
+    const map = { "not-allowed":"quyền micro bị từ chối", "no-speech":"không nghe thấy giọng nói", "audio-capture":"không tìm thấy micro" };
+    botSay("❌ Mic: "+(map[e.error]||e.error||"lỗi"), "err");
+  };
+  chatRec.onend = ()=> chatStopListening();
+  micBtn.addEventListener("click", ()=>{
+    if(chatListening){ chatStopListening(); return; }
+    try{
+      chatRec.start();
+      chatListening = true;
+      micBtn.classList.add("on");
+      botSay("🎤 Đang nghe... hãy nói lệnh của bạn.");
+    }catch(err){
+      botSay("❌ Không khởi động được mic: "+err.message, "err");
+    }
+  });
+}
+
 /* ---------- Tabs ---------- */
 function switchTab(name){
   document.querySelectorAll("section").forEach(s=>s.classList.remove("active"));
@@ -1620,6 +1665,7 @@ $("resetBtn").addEventListener("click", resetData);
 /* ---------- Init ---------- */
 seedData();
 loadCfg();
+initChatMic();
 renderAll();
 </script>
 </body>
