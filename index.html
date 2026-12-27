@@ -210,6 +210,26 @@
       <button class="btn row" id="addPriceBtn">Thêm / cập nhật giá</button>
       <div id="addPriceMsg"></div>
     </div>
+    <div class="card">
+      <h2>📥 Nhập bảng giá từ Excel</h2>
+      <p class="muted">Upload file .xlsx/.xls bảng giá — app tự đọc ngày hiệu lực, mã hàng và giá mới. Xem trước rồi Xác nhận mới áp dụng.</p>
+      <input type="file" id="priceExcelInput" accept=".xlsx,.xls">
+      <div id="pricePreviewWrap" style="display:none;margin-top:10px">
+        <div class="msg info" id="pricePreviewInfo"></div>
+        <div class="table-wrap" style="margin-top:8px">
+          <table>
+            <thead><tr><th>Mã</th><th>Tên hàng</th><th class="num">Giá mới</th></tr></thead>
+            <tbody id="pricePreviewBody"></tbody>
+          </table>
+        </div>
+        <div id="pricePreviewUnresolved"></div>
+        <div class="toolbar" style="margin-top:10px">
+          <button class="btn" id="confirmPriceImportBtn">Xác nhận nhập</button>
+          <button class="btn secondary" id="cancelPriceImportBtn">Hủy</button>
+        </div>
+      </div>
+      <div id="priceImportMsg"></div>
+    </div>
   </section>
 
   <!-- ============ CÀI ĐẶT ============ -->
@@ -848,6 +868,171 @@ function addPrice(){
   el.textContent="Đã áp dụng giá "+code+": "+fmtMoney(price)+" đ từ "+eff+".";
   $("newPrice").value=""; renderPrices();
 }
+
+/* ============================================================
+   NHẬP BẢNG GIÁ TỪ EXCEL (bulk)
+   ============================================================ */
+let pricePreview = null;
+let fileSourceName = "EXCEL_BULK";
+
+function parseDateFromAny(text){
+  const s = String(text);
+  let m = s.match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+  if(m) return m[3]+"-"+String(m[2]).padStart(2,"0")+"-"+String(m[1]).padStart(2,"0");
+  m = s.match(/(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+  if(m) return m[1]+"-"+String(m[2]).padStart(2,"0")+"-"+String(m[3]).padStart(2,"0");
+  return null;
+}
+function detectEffectiveDateFromSheet(ws){
+  if(!ws || !ws["!ref"]) return null;
+  const range = XLSX.utils.decode_range(ws["!ref"]);
+  for(let r=range.s.r; r<=range.e.r; r++){
+    for(let c=range.s.c; c<=range.e.c; c++){
+      const cell = ws[XLSX.utils.encode_cell({r,c})];
+      if(!cell || cell.v==null) continue;
+      const t = String(cell.v).toLowerCase();
+      if(t.includes("áp dụng") || t.includes("áp dung") || t.includes("hiệu lực") || t.includes("hieu luc")){
+        const d = parseDateFromAny(cell.v);
+        if(d) return d;
+      }
+    }
+  }
+  return null;
+}
+function findPriceHeaderRow(ws){
+  if(!ws || !ws["!ref"]) return null;
+  const range = XLSX.utils.decode_range(ws["!ref"]);
+  for(let r=range.s.r; r<=range.e.r; r++){
+    let nameCol=-1, priceCol=-1;
+    for(let c=range.s.c; c<=range.e.c; c++){
+      const v = (ws[XLSX.utils.encode_cell({r,c})]||{}).v;
+      const norm = normalizeText(v);
+      if(norm==="ten hang") nameCol=c;
+      if(norm==="gia moi") priceCol=c;
+    }
+    if(nameCol>=0 && priceCol>=0) return {row:r, nameCol, priceCol};
+  }
+  return null;
+}
+function canonicalCodeForName(name){
+  const match = matchProduct(name);
+  if(match) return match.code;
+  const norm = normalizeText(name).toUpperCase().replace(/[^A-Z0-9]+/g,"_").replace(/^_|_$/g,"");
+  return norm || null;
+}
+function readPriceExcel(file){
+  return new Promise((resolve,reject)=>{
+    const rd = new FileReader();
+    rd.onload = e=>{
+      try{
+        const wb = XLSX.read(new Uint8Array(e.target.result), {type:"array"});
+        let effective_from=null, header=null, ws=null;
+        for(const sheetName of wb.SheetNames){
+          const sh = wb.Sheets[sheetName];
+          if(!effective_from) effective_from = detectEffectiveDateFromSheet(sh);
+          if(!header) header = findPriceHeaderRow(sh);
+          if(!ws) ws = sh;
+        }
+        if(!header) throw new Error("Không tìm thấy dòng tiêu đề 'TÊN HÀNG' / 'GIÁ MỚI'.");
+        if(!effective_from) throw new Error("Không tìm thấy ngày hiệu lực trong file (tìm 'áp dụng'/'hiệu lực').");
+        const range = XLSX.utils.decode_range(ws["!ref"]||"A1");
+        const rows=[], unresolved=[];
+        for(let r=header.row+1; r<=range.e.r; r++){
+          const nameV = (ws[XLSX.utils.encode_cell({r,c:header.nameCol})]||{}).v;
+          const priceV = (ws[XLSX.utils.encode_cell({r,c:header.priceCol})]||{}).v;
+          const name = String(nameV==null?"":nameV).trim();
+          if(!name) continue;
+          const price = parseNumber(priceV);
+          if(price==null) continue;
+          const code = canonicalCodeForName(name);
+          if(!code){ unresolved.push(name); continue; }
+          rows.push({name, code, new_price:price});
+        }
+        if(!rows.length && !unresolved.length) throw new Error("Không tìm thấy dòng giá hợp lệ.");
+        resolve({effective_from, rows, unresolved});
+      }catch(err){ reject(err); }
+    };
+    rd.onerror = ()=>reject(new Error("Không đọc được file."));
+    rd.readAsArrayBuffer(file);
+  });
+}
+function renderPricePreview(data){
+  pricePreview = data;
+  $("pricePreviewInfo").textContent = "Ngày hiệu lực: "+data.effective_from+" · "+data.rows.length+" mã hợp lệ · "+data.unresolved.length+" dòng không nhận diện được.";
+  const tb=$("pricePreviewBody"); tb.innerHTML="";
+  for(const r of data.rows){
+    const tr=document.createElement("tr");
+    tr.innerHTML = '<td>'+escapeHtml(r.code)+'</td><td>'+escapeHtml(r.name)+'</td><td class="num">'+fmtMoney(r.new_price)+'</td>';
+    tb.appendChild(tr);
+  }
+  const unw=$("pricePreviewUnresolved");
+  if(data.unresolved.length){
+    unw.innerHTML = '<div class="msg warn"><b>'+data.unresolved.length+' dòng không nhận diện được mã:</b> '+data.unresolved.map(escapeHtml).join(", ")+'</div>';
+  } else unw.innerHTML="";
+  $("pricePreviewWrap").style.display="block";
+}
+function confirmPriceImport(){
+  if(!pricePreview) return;
+  const master = getStore("prices", DEFAULT_PRICES);
+  const events = master.events || [];
+  if(events.some(ev=>ev.effective_from===pricePreview.effective_from)){
+    $("priceImportMsg").className="msg err";
+    $("priceImportMsg").textContent = "Đã có bảng giá hiệu lực "+pricePreview.effective_from+". Vui lòng dùng ngày hiệu lực khác hoặc xóa event cũ.";
+    return;
+  }
+  const byCode={};
+  for(const r of pricePreview.rows){
+    if(byCode[r.code] && byCode[r.code].new_price !== r.new_price){
+      $("priceImportMsg").className="msg err";
+      $("priceImportMsg").textContent = "XUNG ĐỘT TRONG FILE: "+r.code+" có 2 giá khác nhau.";
+      return;
+    }
+    byCode[r.code]=r;
+  }
+  const products = Object.values(byCode).map(r=>({code:r.code, name:r.name, new_price:r.new_price, note:null}));
+  const ev = {
+    effective_from: pricePreview.effective_from,
+    source_file: fileSourceName,
+    imported_at: new Date().toISOString(),
+    products
+  };
+  events.push(ev);
+  events.sort((a,b)=> a.effective_from < b.effective_from ? -1 : 1);
+  master.events = events;
+  setStore("prices", master);
+  const prods = getStore("products", []);
+  let addedP=0;
+  for(const r of pricePreview.rows){
+    if(!prods.find(p=>p.code===r.code)){ prods.push({code:r.code, name:r.name, aliases:[]}); addedP++; }
+  }
+  if(addedP) setStore("products", prods);
+  $("priceImportMsg").className="msg ok";
+  $("priceImportMsg").textContent = "✅ Đã nhập "+products.length+" mã giá (hiệu lực "+pricePreview.effective_from+").";
+  $("pricePreviewWrap").style.display="none";
+  $("priceExcelInput").value="";
+  pricePreview=null;
+  renderPrices(); renderDailyList(); renderPendingList();
+}
+$("priceExcelInput").addEventListener("change", async e=>{
+  const f = e.target.files[0];
+  if(!f) return;
+  fileSourceName = f.name;
+  const el = $("priceImportMsg");
+  el.className="msg info"; el.innerHTML='<span class="spinner"></span>Đang đọc file…';
+  try{
+    const data = await readPriceExcel(f);
+    renderPricePreview(data);
+    el.className=""; el.innerHTML="";
+  }catch(err){
+    el.className="msg err"; el.textContent = err.message;
+  }
+});
+$("confirmPriceImportBtn").addEventListener("click", confirmPriceImport);
+$("cancelPriceImportBtn").addEventListener("click", ()=>{
+  pricePreview=null;
+  $("pricePreviewWrap").style.display="none";
+  $("priceExcelInput").value="";
+});
 
 /* ---------- Cài đặt: multi-provider (vision + chatbot, auto-fallback) ---------- */
 function cfgDefault(){ return {providers:[], driveUrl:""}; }
