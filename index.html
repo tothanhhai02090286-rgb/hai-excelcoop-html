@@ -566,16 +566,25 @@ function buildRowsFromDoc(doc){
   for(const it of (doc.items||[])){
     if(!it.product_name) continue;
     const match = matchProduct(it.product_name);
-    if(!match){ skipped.push(it.product_name); continue; }
-    rows.push({
-      code: match.code,
-      name: match.name,
-      match_type: match.match_type,
-      candidate: it.final_quantity,
-      final: null,
-      status: match.match_type==="ALIAS"?"alias":"matched",
-      official_for_revenue: false
-    });
+    if(match){
+      rows.push({
+        code: match.code,
+        name: match.name,
+        match_type: match.match_type,
+        candidate: it.final_quantity,
+        final: null,
+        status: match.match_type==="ALIAS"?"alias":"matched",
+        official_for_revenue: false
+      });
+    } else {
+      const raw = String(it.product_name).trim();
+      const code = canonicalCodeForName(raw) || ("SP"+(Date.now()%100000));
+      rows.push({
+        code, name: raw, match_type:"NEW",
+        candidate: it.final_quantity, final: null,
+        status:"new", official_for_revenue:false, isNew:true
+      });
+    }
   }
   return {rows, skipped};
 }
@@ -621,12 +630,14 @@ function renderReview(){
   j.rows.forEach((r,i)=>{
     const tr=document.createElement("tr");
     let statusTag;
-    if(r.status==="alias") statusTag='<span class="tag pending">ALIAS</span>';
+    if(r.status==="new") statusTag='<span class="tag warn">Mã mới</span>';
+    else if(r.status==="alias") statusTag='<span class="tag pending">ALIAS</span>';
     else if(r.status==="matched") statusTag='<span class="tag muted">Đã khớp</span>';
+    const prefilled = r.final!=null ? r.final : (r.candidate!=null ? r.candidate : "");
     tr.innerHTML = `
       <td>${i+1}</td><td>${r.code}</td><td>${r.name}</td>
       <td class="num">${r.candidate==null?"—":fmtMoney(r.candidate)}</td>
-      <td><input class="qty" data-idx="${i}" type="number" step="0.01" min="0" placeholder="" value="${r.final!=null?r.final:""}"></td>
+      <td><input class="qty" data-idx="${i}" type="number" step="0.01" min="0" value="${prefilled}"></td>
       <td>${statusTag}</td>`;
     tb.appendChild(tr);
   });
@@ -661,6 +672,18 @@ function confirmJob(){
   }
   currentJob.pending = currentJob.rows.filter(r=>!r.official_for_revenue).map((_,i)=>i);
   currentJob.status = "confirmed";
+  // Tự thêm mã mới vào danh mục (nếu có dòng "new" đã chốt)
+  const prods = getStore("products", []);
+  let addedNew=0;
+  for(const row of currentJob.rows){
+    if(row.status==="new" && row.official_for_revenue){
+      if(!prods.find(p=>p.code===row.code)){
+        prods.push({code:row.code, name:row.name, aliases:[]});
+        addedNew++;
+      }
+    }
+  }
+  if(addedNew) setStore("products", prods);
   // Tính doanh thu
   const revenue = computeRevenue(currentJob);
   currentJob.revenue = revenue;
