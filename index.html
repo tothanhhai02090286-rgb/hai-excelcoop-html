@@ -890,6 +890,11 @@ function importData(file){
       if(data.products) setStore("products",data.products);
       if(data.prices) setStore("prices",data.prices);
       if(data.daily) setStore("daily",data.daily);
+      if(data.cfg && typeof data.cfg==="object"){
+        const cfgCur=getStore("cfg",{base:"",key:"",model:""});
+        setStore("cfg", {...cfgCur, ...data.cfg});
+      }
+      loadCfg();
       const el=$("dataMsg"); el.className="msg ok"; el.textContent="Đã nhập dữ liệu.";
       renderPrices(); renderDailyList(); renderPendingList();
     }catch(e){ const el=$("dataMsg"); el.className="msg err"; el.textContent="File không hợp lệ."; }
@@ -1308,6 +1313,7 @@ $("addPriceBtn").addEventListener("click", addPrice);
 $("cfgSave").addEventListener("click", saveCfg);
 $("cfgTest").addEventListener("click", testCfg);
 $("saveDriveConfigBtn").addEventListener("click", saveDriveConfig);
+$("driveWebhookUrlInput").addEventListener("change", saveDriveConfig);
 $("pushDriveBtn").addEventListener("click", ()=>pushDataToGoogleDrive(false));
 $("pullDriveBtn").addEventListener("click", ()=>pullDataFromGoogleDrive(false));
 $("exportDataBtn").addEventListener("click", exportData);
