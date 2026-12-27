@@ -64,6 +64,16 @@
   .hidden{display:none!important}
   .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
   .ph{color:var(--muted);font-size:12px;padding:8px 0}
+  .provider-row{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px;background:#fafcfa}
+  .provider-row .p-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .provider-row .p-head input[type=text]{flex:1;margin:0}
+  .provider-row label{font-size:12px;display:flex;align-items:center;gap:6px;margin:6px 0 0}
+  .provider-row input[type=checkbox]{width:auto}
+  .p-actions{display:flex;gap:6px;margin-top:8px}
+  .p-actions button{flex:1}
+  .p-primary.on{background:var(--green);color:#fff}
+  .p-tag{font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px}
+  .p-tag.primary{background:#e2f4e7;color:var(--ok)}
   /* ===== Chatbot ===== */
   #chatFab{position:fixed;right:16px;bottom:18px;width:54px;height:54px;border-radius:50%;border:none;background:var(--green);color:#fff;font-size:24px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:40}
   #chatPanel{position:fixed;right:12px;bottom:84px;width:min(92vw,380px);height:min(70vh,560px);background:#fff;border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;box-shadow:0 8px 30px rgba(0,0,0,.22);z-index:45;overflow:hidden}
@@ -205,17 +215,13 @@
   <!-- ============ CÀI ĐẶT ============ -->
   <section id="tab-dt">
     <div class="card">
-      <h2>Provider Vision AI</h2>
-      <p class="muted">Dùng để đọc ảnh phiếu. Khóa lưu cục bộ trên thiết bị của bạn, không gửi đi đâu khác ngoài provider.</p>
-      <label>Base URL (chuẩn OpenAI-compatible, bỏ /v1)</label>
-      <input id="cfgBase" placeholder="https://api.openai.com/v1">
-      <label>API key</label>
-      <input id="cfgKey" type="password" placeholder="sk-...">
-      <label>Model</label>
-      <input id="cfgModel" placeholder="gpt-4o-mini">
-      <div class="toolbar" style="margin-top:10px">
-        <button class="btn" id="cfgSave">Lưu cấu hình</button>
-        <button class="btn secondary" id="cfgTest">Kiểm tra kết nối</button>
+      <h2>Provider AI (Vision + Chatbot)</h2>
+      <p class="muted">Lưu nhiều provider; app tự chuyển sang provider khác khi provider chính lỗi. Tích "Đọc ảnh" cho provider dùng xử lý phiếu.</p>
+      <div id="providerList"></div>
+      <button class="btn secondary" id="addProviderBtn" style="width:100%;margin-top:6px">➕ Thêm provider</button>
+      <div class="toolbar" style="margin-top:12px">
+        <button class="btn" id="cfgSave">💾 Lưu cấu hình</button>
+        <button class="btn secondary" id="cfgTest">🔌 Kiểm tra kết nối</button>
       </div>
       <div id="cfgMsg"></div>
     </div>
@@ -296,7 +302,7 @@ function seedData(){
   if(!getStore("products", null)) setStore("products", DEFAULT_PRODUCTS);
   if(!getStore("prices", null))  setStore("prices", DEFAULT_PRICES);
   if(!getStore("daily", null))   setStore("daily", {});
-  if(!getStore("cfg", null))     setStore("cfg", {base:"",key:"",model:""});
+  if(!getStore("cfg", null))     setStore("cfg", {providers:[], driveUrl:""});
 }
 const DEFAULT_PRODUCTS = [ /* seed từ product_master.json */
   {"code":"TIM_HEO","name":"Tim heo","aliases":[]},
@@ -452,31 +458,31 @@ function effectivePrices(asOf){
 
 /* ---------- Vision AI: gọi provider ---------- */
 async function callVision(imageDataUrl, prompt){
-  const cfg = getStore("cfg", {base:"",key:"",model:""});
-  if(!cfg.base || !cfg.key || !cfg.model) throw new Error("Chưa cấu hình Provider Vision AI (Cài đặt).");
-  const base = cfg.base.replace(/\/+$/,"");
-  const payload = {
-    model: cfg.model,
-    messages:[
-      {role:"system", content:"Bạn chỉ được trả về một JSON hợp lệ, rút gọn (minified) trên MỘT dòng: không xuống dòng, không thụt lề, không dùng khối <think>...</think>, không markdown, không giải thích."},
-      {role:"user", content:[{type:"text", text:prompt},{type:"image_url", image_url:{url:imageUrl}}]}
-    ],
-    temperature:0,
-    max_tokens:4096,
-    response_format:{type:"json_object"}
-  };
-  const res = await fetch(base+"/chat/completions",{
-    method:"POST",
-    headers:{"Content-Type":"application/json","Authorization":"Bearer "+cfg.key},
-    body: JSON.stringify(payload)
+  return callWithFallback(true, async (p)=>{
+    const base=p.base.replace(/\/+$/,"");
+    const payload = {
+      model: p.model,
+      messages:[
+        {role:"system", content:"Bạn chỉ được trả về một JSON hợp lệ, rút gọn (minified) trên MỘT dòng: không xuống dòng, không thụt lề, không dùng khối <think>...</think>, không markdown, không giải thích."},
+        {role:"user", content:[{type:"text", text:prompt},{type:"image_url", image_url:{url:imageDataUrl}}]}
+      ],
+      temperature:0,
+      max_tokens:4096,
+      response_format:{type:"json_object"}
+    };
+    const res = await fetch(base+"/chat/completions",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+p.key},
+      body: JSON.stringify(payload)
+    });
+    if(!res.ok){
+      let body="";
+      try{ body = await res.text(); }catch(e){}
+      throw new Error("HTTP "+res.status+": "+body.slice(0,500));
+    }
+    const data = await res.json();
+    return (data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content)||"";
   });
-  if(!res.ok){
-    let body="";
-    try{ body = await res.text(); }catch(e){}
-    throw new Error("Vision HTTP "+res.status+": "+body.slice(0,500));
-  }
-  const data = await res.json();
-  return (data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content)||"";
 }
 function cleanJson(text){
   let t = String(text||"").trim();
@@ -843,37 +849,134 @@ function addPrice(){
   $("newPrice").value=""; renderPrices();
 }
 
-/* ---------- Cài đặt ---------- */
+/* ---------- Cài đặt: multi-provider (vision + chatbot, auto-fallback) ---------- */
+function cfgDefault(){ return {providers:[], driveUrl:""}; }
+function getProviders(){
+  const cfg=getStore("cfg", cfgDefault());
+  if(!Array.isArray(cfg.providers)) return [];
+  return cfg.providers;
+}
+function migrateLegacyCfg(){
+  const cfg=getStore("cfg", cfgDefault());
+  if(!Array.isArray(cfg.providers)){
+    if(cfg.base || cfg.key || cfg.model){
+      cfg.providers = [{ id:"p1", name:"Provider", base:cfg.base||"", key:cfg.key||"", model:cfg.model||"", vision:true, primary:true }];
+    } else {
+      cfg.providers = [];
+    }
+    delete cfg.base; delete cfg.key; delete cfg.model;
+    setStore("cfg", cfg);
+  }
+}
+function saveProviders(list){
+  const cfg=getStore("cfg", cfgDefault());
+  cfg.providers = list;
+  setStore("cfg", cfg);
+}
+function renderProviderList(){
+  const wrap=$("providerList");
+  if(!wrap) return;
+  const list = getProviders();
+  wrap.innerHTML="";
+  list.forEach((p,i)=>{
+    const row=document.createElement("div");
+    row.className="provider-row";
+    row.dataset.idx=i;
+    const isPrimary = p.primary ? '<span class="p-tag primary">⭐ Mặc định</span>' : "";
+    row.innerHTML = `
+      <div class="p-head">
+        <input type="text" class="p-name" placeholder="Tên hiển thị (vd Gemini)" value="${escapeHtml(p.name||"")}">
+        ${isPrimary}
+      </div>
+      <label>Base URL <input type="text" class="p-base" placeholder="https://.../v1" value="${escapeHtml(p.base||"")}"></label>
+      <label>API key <input type="password" class="p-key" placeholder="sk-..." value="${escapeHtml(p.key||"")}"></label>
+      <label>Model <input type="text" class="p-model" placeholder="gpt-4o-mini" value="${escapeHtml(p.model||"")}"></label>
+      <label><input type="checkbox" class="p-vision" ${p.vision?"checked":""}> Đọc ảnh (vision)</label>
+      <div class="p-actions">
+        <button type="button" class="btn secondary p-primary ${p.primary?"on":""}">${p.primary?"⭐ Mặc định":"Đặt mặc định"}</button>
+        <button type="button" class="btn bad p-del">🗑️ Xóa</button>
+      </div>`;
+    wrap.appendChild(row);
+  });
+}
+function collectProvidersFromUI(){
+  const cur = getProviders();
+  const rows = document.querySelectorAll("#providerList .provider-row");
+  const list=[];
+  rows.forEach((row,i)=>{
+    list.push({
+      id: (cur[i] && cur[i].id) || ("p"+Date.now()+i),
+      name: row.querySelector(".p-name").value.trim(),
+      base: row.querySelector(".p-base").value.trim(),
+      key: row.querySelector(".p-key").value,
+      model: row.querySelector(".p-model").value.trim(),
+      vision: row.querySelector(".p-vision").checked,
+      primary: !!(cur[i] && cur[i].primary)
+    });
+  });
+  return list;
+}
+function setPrimary(idx){
+  const list=getProviders();
+  list.forEach((p,i)=>p.primary=(i===idx));
+  saveProviders(list); renderProviderList();
+}
+function deleteProvider(idx){
+  const list=getProviders(); list.splice(idx,1); saveProviders(list); renderProviderList();
+}
+function addProvider(){
+  const list=getProviders();
+  list.push({ id:"p"+Date.now(), name:"", base:"", key:"", model:"", vision:true, primary: list.length===0 });
+  saveProviders(list); renderProviderList();
+}
 function loadCfg(){
-  const cfg=getStore("cfg",{base:"",key:"",model:""});
-  $("cfgBase").value=cfg.base; $("cfgKey").value=cfg.key; $("cfgModel").value=cfg.model;
+  migrateLegacyCfg();
+  const cfg=getStore("cfg", cfgDefault());
   if($("driveWebhookUrlInput") && cfg.driveUrl) $("driveWebhookUrlInput").value=cfg.driveUrl;
+  renderProviderList();
 }
 function saveCfg(){
-  const cfg={base:$("cfgBase").value.trim(), key:$("cfgKey").value.trim(), model:$("cfgModel").value.trim()};
-  setStore("cfg",cfg);
-  const el=$("cfgMsg"); el.className="msg ok"; el.textContent="Đã lưu cấu hình.";
+  const list = collectProvidersFromUI();
+  saveProviders(list);
+  renderProviderList();
+  const el=$("cfgMsg"); el.className="msg ok"; el.textContent="Đã lưu cấu hình "+list.length+" provider.";
 }
 async function testCfg(){
-  const cfg={base:$("cfgBase").value.trim(), key:$("cfgKey").value.trim(), model:$("cfgModel").value.trim()};
+  const list = collectProvidersFromUI();
   const el=$("cfgMsg");
-  if(!cfg.base||!cfg.key||!cfg.model){ el.className="msg err"; el.textContent="Nhập đủ Base URL, API key, model."; return; }
+  if(!list.length){ el.className="msg err"; el.textContent="Chưa có provider nào. Bấm 'Thêm provider' trước."; return; }
   el.className="msg info"; el.innerHTML='<span class="spinner"></span>Đang kiểm tra…';
-  try{
-    const base=cfg.base.replace(/\/+$/,"");
-    const res=await fetch(base+"/chat/completions",{
-      method:"POST",
-      headers:{"Content-Type":"application/json","Authorization":"Bearer "+cfg.key},
-      body: JSON.stringify({model:cfg.model, messages:[{role:"user", content:"ping"}], max_tokens:5})
-    });
-    if(res.ok){ el.className="msg ok"; el.textContent="Kết nối OK. Model đã sẵn sàng."; }
-    else {
-      let b=""; try{ b=await res.text(); }catch(e){}
-      const detail = b.match(/"message"\s*:\s*"([^"]*)"/) || b.match(/"error"\s*:\s*{[\s\S]*?"message"\s*:\s*"([^"]*)"/);
-      el.className="msg err";
-      el.textContent = "HTTP "+res.status+(detail?": "+detail[1]:"")+" — kiểm tra lại Base URL/key/model.";
-    }
-  }catch(e){ el.className="msg err"; el.textContent="Lỗi mạng: "+e.message+". Kiểm tra CORS/Base URL."; }
+  const results=[];
+  for(const p of list){
+    if(!p.base || !p.key || !p.model){ results.push(escapeHtml(p.name||"?")+": thiếu thông tin"); continue; }
+    try{
+      const base=p.base.replace(/\/+$/,"");
+      const res=await fetch(base+"/chat/completions",{
+        method:"POST",
+        headers:{"Content-Type":"application/json","Authorization":"Bearer "+p.key},
+        body: JSON.stringify({model:p.model, messages:[{role:"user", content:"ping"}], max_tokens:5})
+      });
+      results.push(escapeHtml(p.name||p.model)+": "+(res.ok?"✅ OK":"❌ HTTP "+res.status));
+    }catch(e){ results.push(escapeHtml(p.name||p.model)+": ❌ "+escapeHtml(e.message)); }
+  }
+  el.className="msg "+ (results.every(r=>r.includes("OK"))?"ok":"err");
+  el.innerHTML = results.join("<br>");
+}
+function orderedProviders(needVision){
+  let list=[...getProviders()].sort((a,b)=> (b.primary?1:0)-(a.primary?1:0));
+  if(needVision) list = list.filter(p=>p.vision);
+  return list;
+}
+async function callWithFallback(needVision, callFn){
+  const list = orderedProviders(needVision);
+  if(!list.length) throw new Error(needVision ? "Chưa có provider nào tích 'Đọc ảnh' (Cài đặt)." : "Chưa cấu hình provider AI (Cài đặt).");
+  const errors=[];
+  for(const p of list){
+    if(!p.base || !p.key || !p.model) continue;
+    try { return await callFn(p); }
+    catch(e){ errors.push((p.name||p.model)+": "+e.message); }
+  }
+  throw new Error("Tất cả provider đều lỗi:\n"+errors.join("\n"));
 }
 
 /* ---------- Sao lưu ---------- */
@@ -1083,21 +1186,21 @@ QUY TẮC:
 5. Không bịa chế thông tin không có. Không tự tạo mã khi chưa chắc chắn.`;
 }
 async function chatRequest(messages){
-  const cfg = getStore("cfg", {base:"",key:"",model:""});
-  if(!cfg.base || !cfg.key || !cfg.model) throw new Error("Chưa cấu hình provider AI (Cài đặt).");
-  const base = cfg.base.replace(/\/+$/,"");
-  const payload = { model:cfg.model, messages, temperature:0.3, max_tokens:1024 };
-  const res = await fetch(base+"/chat/completions",{
-    method:"POST",
-    headers:{"Content-Type":"application/json","Authorization":"Bearer "+cfg.key},
-    body: JSON.stringify(payload)
+  return callWithFallback(false, async (p)=>{
+    const base=p.base.replace(/\/+$/,"");
+    const payload = { model:p.model, messages, temperature:0.3, max_tokens:1024 };
+    const res = await fetch(base+"/chat/completions",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+p.key},
+      body: JSON.stringify(payload)
+    });
+    if(!res.ok){
+      let b=""; try{ b = await res.text(); }catch(e){}
+      throw new Error("AI HTTP "+res.status+": "+b.slice(0,300));
+    }
+    const data = await res.json();
+    return (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
   });
-  if(!res.ok){
-    let b=""; try{ b = await res.text(); }catch(e){}
-    throw new Error("AI HTTP "+res.status+": "+b.slice(0,300));
-  }
-  const data = await res.json();
-  return (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
 }
 function parseAction(text){
   const m = String(text).match(/__ACTION__([\s\S]*?)__ENDACTION__/);
@@ -1312,6 +1415,14 @@ $("priceShowBtn").addEventListener("click", renderPrices);
 $("addPriceBtn").addEventListener("click", addPrice);
 $("cfgSave").addEventListener("click", saveCfg);
 $("cfgTest").addEventListener("click", testCfg);
+$("addProviderBtn").addEventListener("click", addProvider);
+$("providerList").addEventListener("click", e=>{
+  const row = e.target.closest(".provider-row");
+  if(!row) return;
+  const idx = +row.dataset.idx;
+  if(e.target.classList.contains("p-del")) deleteProvider(idx);
+  else if(e.target.classList.contains("p-primary")) setPrimary(idx);
+});
 $("saveDriveConfigBtn").addEventListener("click", saveDriveConfig);
 $("driveWebhookUrlInput").addEventListener("change", saveDriveConfig);
 $("pushDriveBtn").addEventListener("click", ()=>pushDataToGoogleDrive(false));
